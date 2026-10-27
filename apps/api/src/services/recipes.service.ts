@@ -154,14 +154,6 @@ export function createRecipeService({ db, now = () => new Date() }: AppDeps) {
     return get(id);
   }
 
-  function remove(id: string): void {
-    db.transaction((tx) => {
-      const deleted = tx.delete(recipes).where(eq(recipes.id, id)).run();
-      if (deleted.changes === 0) throw new NotFoundError('Recipe', id);
-      deleteOrphanTags(tx);
-    });
-  }
-
   /** Every tag in use, alphabetical. */
   function listTags(): string[] {
     return db
@@ -172,7 +164,9 @@ export function createRecipeService({ db, now = () => new Date() }: AppDeps) {
       .map((t) => t.name);
   }
 
-  return { list, get, create, replace, setArchived, remove, listTags };
+  // No hard delete: recipes are archived instead (soft delete), so meal plans
+  // and history that point at them keep working (DESIGN §4.8).
+  return { list, get, create, replace, setArchived, listTags };
 }
 
 export type RecipeService = ReturnType<typeof createRecipeService>;

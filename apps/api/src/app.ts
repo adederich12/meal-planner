@@ -14,6 +14,7 @@ import type { Db } from './db/client.js';
 import { AppError } from './errors.js';
 import { registerLanGuard } from './lan-guard.js';
 import { ingredientRoutes } from './routes/ingredients.js';
+import { planRoutes } from './routes/plan.js';
 import { recipeImportRoutes } from './routes/recipe-import.js';
 import { recipeRoutes } from './routes/recipes.js';
 import type { PageFetcher } from './services/recipe-import/fetch-page.js';
@@ -86,6 +87,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps) {
   await app.register(ingredientRoutes(deps), { prefix: '/api' });
   await app.register(recipeRoutes(deps), { prefix: '/api' });
   await app.register(recipeImportRoutes(deps), { prefix: '/api' });
+  await app.register(planRoutes(deps), { prefix: '/api' });
 
   // In production-style runs, serve the built React app from the same port.
   if (config.webDistDir) {

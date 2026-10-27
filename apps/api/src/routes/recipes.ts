@@ -77,7 +77,7 @@ export function recipeRoutes(deps: AppDeps): FastifyPluginAsyncZod {
       {
         schema: {
           tags,
-          summary: 'Archive a recipe',
+          summary: 'Archive a recipe (soft delete: hidden from lists and the planner)',
           params: IdParams,
           response: { 200: RecipeSchema, 404: ApiErrorSchema },
         },
@@ -96,22 +96,6 @@ export function recipeRoutes(deps: AppDeps): FastifyPluginAsyncZod {
         },
       },
       async (req) => service.setArchived(req.params.id, false),
-    );
-
-    app.delete(
-      '/recipes/:id',
-      {
-        schema: {
-          tags,
-          summary: 'Delete a recipe',
-          params: IdParams,
-          response: { 204: z.null(), 404: ApiErrorSchema },
-        },
-      },
-      async (req, reply) => {
-        service.remove(req.params.id);
-        return reply.status(204).send(null);
-      },
     );
 
     app.get(

@@ -14,3 +14,12 @@ export const recipeKeys = {
   detail: (id: string) => [...recipeKeys.all, 'detail', id] as const,
   tags: () => [...recipeKeys.all, 'tags'] as const,
 };
+
+export const settingsKeys = {
+  all: ['settings'] as const,
+};
+
+export const planKeys = {
+  all: ['plan'] as const,
+  week: (weekStart: string) => [...planKeys.all, 'week', weekStart] as const,
+};

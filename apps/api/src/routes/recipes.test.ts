@@ -145,15 +145,17 @@ describe('recipe routes', () => {
     expect((await app.inject({ url: '/api/recipes' })).json()).toHaveLength(1);
   });
 
-  it('deletes a recipe, its lines, and its now-unused tags', async () => {
+  it('has no permanent delete; archiving keeps the recipe and its lines', async () => {
     const { id } = (await create(pancakes())).json();
     const res = await app.inject({ method: 'DELETE', url: `/api/recipes/${id}` });
-    expect(res.statusCode).toBe(204);
-    expect((await app.inject({ url: `/api/recipes/${id}` })).statusCode).toBe(404);
-    expect((await app.inject({ url: '/api/tags' })).json()).toEqual([]);
-    // The ingredient is free to delete now.
+    expect(res.statusCode).toBe(404);
+    await app.inject({ method: 'POST', url: `/api/recipes/${id}/archive` });
+    const archived = (await app.inject({ url: `/api/recipes/${id}` })).json();
+    expect(archived.archivedAt).toEqual(expect.any(String));
+    expect(archived.ingredients).toHaveLength(3);
+    // Its ingredients are still in use, so they can't be deleted out from under it.
     const del = await app.inject({ method: 'DELETE', url: `/api/ingredients/${flour}` });
-    expect(del.statusCode).toBe(204);
+    expect(del.statusCode).toBe(409);
   });
 
   it('404s when replacing an unknown recipe', async () => {

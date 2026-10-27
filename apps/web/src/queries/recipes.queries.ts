@@ -1,7 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { RecipeInput, RecipeListQuery } from '@meal-planner/shared';
 import { recipeService } from '../services/recipes.service';
-import { ingredientKeys, recipeKeys } from './keys';
+import { ingredientKeys, planKeys, recipeKeys } from './keys';
 
 export const recipesQuery = (query: RecipeListQuery = {}) =>
   queryOptions({
@@ -20,13 +20,14 @@ export const recipeQuery = (id: string) =>
 export const tagsQuery = () =>
   queryOptions({ queryKey: recipeKeys.tags(), queryFn: recipeService.listTags });
 
-/** Ingredient recipe counts and "used in" lists change with recipes. */
+/** Ingredient counts, "used in" lists, and planned meals show recipe data too. */
 function useInvalidate() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: recipeKeys.all }),
       qc.invalidateQueries({ queryKey: ingredientKeys.all }),
+      qc.invalidateQueries({ queryKey: planKeys.all }),
     ]);
 }
 
@@ -53,19 +54,6 @@ export function useSetRecipeArchived() {
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) =>
       recipeService.setArchived(id, archived),
     onSuccess: invalidate,
-  });
-}
-
-export function useDeleteRecipe() {
-  const qc = useQueryClient();
-  const invalidate = useInvalidate();
-  return useMutation({
-    mutationFn: (id: string) => recipeService.remove(id),
-    onSuccess: (_data, id) => {
-      // Drop it first so the invalidation doesn't refetch a 404.
-      qc.removeQueries({ queryKey: recipeKeys.detail(id) });
-      return invalidate();
-    },
   });
 }
 

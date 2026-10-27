@@ -21,7 +21,6 @@ export function createRecipeService(client: ApiClient = apiClient) {
       client.put(RecipeSchema, `/api/recipes/${id}`, input),
     setArchived: (id: string, archived: boolean) =>
       client.post(RecipeSchema, `/api/recipes/${id}/${archived ? 'archive' : 'restore'}`),
-    remove: (id: string) => client.del(z.undefined(), `/api/recipes/${id}`),
     listTags: () => client.get(TagListSchema, '/api/tags'),
     /** Reads a recipe page into a draft. Saves nothing. */
     importFromUrl: (url: string) =>

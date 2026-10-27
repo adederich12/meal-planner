@@ -1,33 +1,25 @@
-import { useState } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { ArrowLeft, Clock, ExternalLink, Minus, MoreHorizontal, Pencil, Plus } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Clock,
+  ExternalLink,
+  Minus,
+  Pencil,
+  Plus,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import type { Recipe } from '@meal-planner/shared';
 import { Markdown } from '@/components/Markdown';
 import { PageHeader } from '@/components/PageHeader';
 import { describeLine, formatMinutes } from '@/components/recipes/format';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { recipeQuery, useDeleteRecipe, useSetRecipeArchived } from '@/queries/recipes.queries';
+import { recipeQuery, useSetRecipeArchived } from '@/queries/recipes.queries';
 
 const SearchSchema = z.object({
   /** Scale to this many servings. Absent = as written. */
@@ -82,7 +74,7 @@ function RecipePage() {
                 <Pencil /> Edit
               </Link>
             </Button>
-            <RecipeMenu recipe={recipe} />
+            <ArchiveButton recipe={recipe} />
           </>
         }
       >
@@ -225,68 +217,29 @@ function RecipeMeta({ recipe: r }: { recipe: Recipe }) {
   );
 }
 
-function RecipeMenu({ recipe }: { recipe: Recipe }) {
-  const navigate = Route.useNavigate();
+/** Archive is the only delete: it hides the recipe but keeps it for plans and history. */
+function ArchiveButton({ recipe }: { recipe: Recipe }) {
   const archive = useSetRecipeArchived();
-  const remove = useDeleteRecipe();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const archived = Boolean(recipe.archivedAt);
+  const set = (value: boolean) =>
+    archive.mutate(
+      { id: recipe.id, archived: value },
+      {
+        onSuccess: () =>
+          value
+            ? toast.success(`Archived ${recipe.name}`, {
+                description: 'Hidden from your recipes and the planner.',
+                action: { label: 'Undo', onClick: () => set(false) },
+              })
+            : toast.success(`Restored ${recipe.name}`),
+        onError: (e) => toast.error(e.message),
+      },
+    );
 
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="More actions">
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() =>
-              archive.mutate(
-                { id: recipe.id, archived: !archived },
-                {
-                  onSuccess: () => toast.success(archived ? 'Restored' : 'Archived'),
-                  onError: (e) => toast.error(e.message),
-                },
-              )
-            }
-          >
-            {archived ? 'Restore' : 'Archive'}
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-            Delete…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {recipe.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This can’t be undone. To just hide it, archive it instead.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() =>
-                remove.mutate(recipe.id, {
-                  onSuccess: () => {
-                    toast.success(`Deleted ${recipe.name}`);
-                    void navigate({ to: '/recipes' });
-                  },
-                  onError: (e) => toast.error(e.message),
-                })
-              }
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Button variant="outline" disabled={archive.isPending} onClick={() => set(!archived)}>
+      {archived ? <ArchiveRestore /> : <Archive />}
+      {archived ? 'Restore' : 'Archive'}
+    </Button>
   );
 }

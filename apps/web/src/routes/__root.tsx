@@ -35,7 +35,7 @@ function RootLayout() {
             <Link
               key={to}
               to={to}
-              activeOptions={{ exact: to === '/' }}
+              activeOptions={{ exact: to === '/', includeSearch: false }}
               className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex items-center gap-2.5 rounded-md px-3 py-2 text-sm"
               activeProps={{
                 className: 'bg-sidebar-accent text-sidebar-accent-foreground font-medium',
@@ -61,7 +61,7 @@ function RootLayout() {
           <Link
             key={to}
             to={to}
-            activeOptions={{ exact: to === '/' }}
+            activeOptions={{ exact: to === '/', includeSearch: false }}
             className="text-muted-foreground flex flex-col items-center gap-1 py-2 text-[11px]"
             activeProps={{ className: 'text-foreground font-medium' }}
           >

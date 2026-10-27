@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
-import { INGREDIENT_CATEGORIES, UNIT_KEYS } from '@meal-planner/shared';
+import { INGREDIENT_CATEGORIES, MEAL_SLOTS, UNIT_KEYS } from '@meal-planner/shared';
 
 // ---------------------------------------------------------------------------
 // Column helpers
@@ -149,6 +149,48 @@ export const recipeTags = sqliteTable(
       .references(() => tags.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.recipeId, t.tagId] }), index('recipe_tags_tag_idx').on(t.tagId)],
+);
+
+// ---------------------------------------------------------------------------
+// Meal plan (DESIGN §4.4). Entries are keyed by calendar date, not by a
+// week row, so changing the week's start day just regroups them.
+// ---------------------------------------------------------------------------
+
+export const mealPlanEntries = sqliteTable(
+  'meal_plan_entries',
+  {
+    id: id(),
+    /** YYYY-MM-DD. */
+    date: text('date').notNull(),
+    slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
+    /** Null for a free-text entry ("leftovers", "eating out"). Recipes are never hard-deleted. */
+    recipeId: text('recipe_id').references(() => recipes.id, { onDelete: 'restrict' }),
+    /** Required when recipeId is null. */
+    label: text('label'),
+    /** Null means the household size setting. */
+    servings: integer('servings'),
+    /** Order within the date and slot. */
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('meal_plan_entries_date_idx').on(t.date, t.slot, t.sortOrder),
+    index('meal_plan_entries_recipe_idx').on(t.recipeId),
+    check('meal_plan_entries_slot_check', oneOf(t.slot, MEAL_SLOTS)),
+    check(
+      'meal_plan_entries_date_check',
+      sql`${t.date} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`,
+    ),
+    check(
+      'meal_plan_entries_target_check',
+      sql`${t.recipeId} IS NOT NULL OR (${t.label} IS NOT NULL AND ${t.label} <> '')`,
+    ),
+    check(
+      'meal_plan_entries_servings_check',
+      sql`${t.servings} IS NULL OR ${t.servings} BETWEEN 1 AND 100`,
+    ),
+  ],
 );
 
 // ---------------------------------------------------------------------------
