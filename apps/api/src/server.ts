@@ -12,7 +12,10 @@ const db = openDb(dbFilePath(config.dataDir));
 runMigrations(db);
 
 const recipeAi = config.anthropicApiKey
-  ? createClaudeRecipeAi(new Anthropic({ apiKey: config.anthropicApiKey }))
+  ? createClaudeRecipeAi(new Anthropic({ apiKey: config.anthropicApiKey }), {
+      // One log line per Claude call, so import costs can be checked in the API log.
+      onUsage: (aiUsage) => app.log.info({ aiUsage }, `Claude ${aiUsage.task} usage`),
+    })
   : null;
 
 const app = await buildApp(config, { db, recipeAi });

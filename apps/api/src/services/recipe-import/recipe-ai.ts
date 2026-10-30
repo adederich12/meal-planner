@@ -68,6 +68,28 @@ export interface ScanFile {
   data: Buffer;
 }
 
+/** Token counts for one Claude call, for cost tracking. */
+export interface AiUsage {
+  task: AiTask;
+  /** The model that answered (differs from MODEL if server-side fallback kicked in). */
+  model: string;
+  fellBack: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  /** Prompt-cache write and read; billed at different rates from plain input. */
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  durationMs: number;
+  stopReason: string | null;
+}
+
+export type AiTask = 'parseLines' | 'readPage' | 'readScan';
+
+export interface RecipeAiOptions {
+  /** Called after every Claude response, including incomplete or declined ones. */
+  onUsage?: (usage: AiUsage) => void;
+}
+
 export interface RecipeAi {
   /** Split and match ingredient lines read from structured data. */
   parseLines(input: { lines: string[]; catalog: CatalogEntry[] }): Promise<ParsedLine[]>;
@@ -124,13 +146,18 @@ The household's ingredient catalog:
 ${catalogText(catalog)}`;
 }
 
-export function createClaudeRecipeAi(client: Anthropic): RecipeAi {
+export function createClaudeRecipeAi(
+  client: Anthropic,
+  { onUsage }: RecipeAiOptions = {},
+): RecipeAi {
   async function call<S extends z.ZodType>(
+    task: AiTask,
     schema: S,
     system: string,
     user: string | Anthropic.Beta.BetaContentBlockParam[],
   ): Promise<z.infer<S>> {
     let response;
+    const started = performance.now();
     try {
       response = await client.beta.messages.parse({
         model: MODEL,
@@ -147,6 +174,7 @@ export function createClaudeRecipeAi(client: Anthropic): RecipeAi {
     } catch (err) {
       throw toAppError(err);
     }
+    onUsage?.(usageOf(task, response, performance.now() - started));
     if (response.stop_reason === 'refusal') {
       throw new AppError(502, 'IMPORT_AI_DECLINED', 'Claude declined to read this page.');
     }
@@ -171,6 +199,7 @@ export function createClaudeRecipeAi(client: Anthropic): RecipeAi {
   return {
     async parseLines({ lines, catalog }) {
       const result = await call(
+        'parseLines',
         LinesResultSchema,
         systemPrompt('Split each ingredient line and match it to the catalog.', catalog),
         `<ingredient_lines>\n${lines.join('\n')}\n</ingredient_lines>`,
@@ -180,6 +209,7 @@ export function createClaudeRecipeAi(client: Anthropic): RecipeAi {
 
     async readPage({ url, pageText, catalog }) {
       const result = await call(
+        'readPage',
         PageResultSchema,
         systemPrompt(
           'Read the recipe on this web page: its name, servings, prep and cook minutes, ingredients, and steps. Copy the steps faithfully as numbered Markdown; fix spacing but do not rewrite them. Ignore stories, ads, and comments. If there is no recipe, set found to false.',
@@ -199,7 +229,7 @@ export function createClaudeRecipeAi(client: Anthropic): RecipeAi {
           ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
           : { type: 'image', source: { type: 'base64', media_type: f.mediaType, data } };
       });
-      const result = await call(ScanResultSchema, systemPrompt(SCAN_TASK, catalog), [
+      const result = await call('readScan', ScanResultSchema, systemPrompt(SCAN_TASK, catalog), [
         ...attachments,
         {
           type: 'text',
@@ -248,4 +278,24 @@ function toAppError(err: unknown): AppError {
   return err instanceof AppError
     ? err
     : new AppError(502, 'IMPORT_AI_FAILED', 'Reading the recipe failed.');
+}
+
+/** Pulls the billing-relevant numbers out of a response. Exported for tests. */
+export function usageOf(
+  task: AiTask,
+  response: Pick<Anthropic.Beta.BetaMessage, 'model' | 'usage' | 'stop_reason'>,
+  durationMs: number,
+): AiUsage {
+  const u = response.usage;
+  return {
+    task,
+    model: response.model,
+    fellBack: u.iterations?.some((i) => i.type === 'fallback_message') ?? false,
+    inputTokens: u.input_tokens,
+    outputTokens: u.output_tokens,
+    cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+    cacheReadTokens: u.cache_read_input_tokens ?? 0,
+    durationMs: Math.round(durationMs),
+    stopReason: response.stop_reason,
+  };
 }
