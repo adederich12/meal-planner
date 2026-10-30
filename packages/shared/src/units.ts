@@ -347,3 +347,16 @@ export function gramsPerCupToDensity(gramsPerCup: number): number {
 export function densityToGramsPerCup(gramsPerMl: number): number {
   return gramsPerMl * UNITS.cup.toBase;
 }
+
+/** How far over a whole count still rounds down on a shopping list: 3.1 onions → 3. */
+const COUNT_SLACK = 0.15;
+
+/**
+ * Shopping lists buy whole items: a counted total rounds up to the next whole
+ * number (2.5 onions → 3), ignoring a small overshoot that comes from
+ * conversion estimates (3.07 → 3). Never below 1. Other units are unchanged.
+ */
+export function toShoppingAmount(amount: Amount): Amount {
+  if (amount.unit !== 'each') return amount;
+  return { ...amount, quantity: Math.max(1, Math.ceil(amount.quantity - COUNT_SLACK)) };
+}

@@ -1,24 +1,18 @@
 import { useState } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import {
-  addDays,
-  CalendarDateSchema,
-  startOfWeek,
-  weekDates,
-  type MealSlot,
-  type PlanEntry,
-} from '@meal-planner/shared';
+import { CalendarDateSchema, type MealSlot, type PlanEntry } from '@meal-planner/shared';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { PageHeader } from '@/components/PageHeader';
 import { DayCard } from '@/components/planner/DayCard';
 import { EntryDialog } from '@/components/planner/EntryDialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { rangeLabel, todayLocal } from '@/lib/calendar';
+import { WeekNav } from '@/components/WeekNav';
+import { resolveWeek, todayLocal } from '@/lib/calendar';
 import { planWeekQuery, settingsQuery, useCopyPreviousWeek } from '@/queries/plan.queries';
 
 const SearchSchema = z.object({
@@ -40,10 +34,11 @@ function PlannerPage() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
 
   const today = todayLocal();
-  const thisWeek = startOfWeek(today, settings.weekStartsOn);
-  // Normalising means a saved link still works after the week start setting changes.
-  const weekStart = startOfWeek(search.week ?? today, settings.weekStartsOn);
-  const dates = weekDates(weekStart);
+  const { thisWeek, weekStart, dates, title } = resolveWeek(
+    search.week,
+    today,
+    settings.weekStartsOn,
+  );
   const goTo = (start: string) =>
     void navigate({ search: { week: start === thisWeek ? undefined : start } });
 
@@ -51,12 +46,6 @@ function PlannerPage() {
   const entries = isPlaceholderData ? [] : (data?.entries ?? []);
   const copy = useCopyPreviousWeek();
   const [dialog, setDialog] = useState<DialogState>(null);
-
-  const offset = Math.round(
-    (Date.parse(weekStart) - Date.parse(thisWeek)) / (7 * 24 * 60 * 60 * 1000),
-  );
-  const title =
-    offset === 0 ? 'This week' : offset === 1 ? 'Next week' : offset === -1 ? 'Last week' : 'Week';
 
   const copyLastWeek = () =>
     copy.mutate(weekStart, {
@@ -73,7 +62,7 @@ function PlannerPage() {
   return (
     <>
       <PageHeader
-        title={title}
+        title={title ?? 'Week'}
         actions={
           entries.length > 0 ? (
             <ConfirmButton
@@ -93,32 +82,7 @@ function PlannerPage() {
           )
         }
       >
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Previous week"
-            onClick={() => goTo(addDays(weekStart, -7))}
-          >
-            <ChevronLeft />
-          </Button>
-          <span className="text-foreground min-w-28 text-center tabular-nums">
-            {rangeLabel(dates[0]!, dates[6]!)}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Next week"
-            onClick={() => goTo(addDays(weekStart, 7))}
-          >
-            <ChevronRight />
-          </Button>
-          {offset !== 0 && (
-            <Button variant="link" size="sm" onClick={() => goTo(thisWeek)}>
-              Back to this week
-            </Button>
-          )}
-        </div>
+        <WeekNav dates={dates} weekStart={weekStart} thisWeek={thisWeek} onGo={goTo} />
       </PageHeader>
 
       {isError ? (

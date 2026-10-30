@@ -12,6 +12,7 @@ import {
   parseQuantity,
   pluralize,
   toDisplayAmount,
+  toShoppingAmount,
   UNITS,
   type Amount,
   type Unit,
@@ -276,5 +277,24 @@ describe('density from grams per cup', () => {
   it('round-trips', () => {
     expect(gramsPerCupToDensity(236.5882365)).toBeCloseTo(1, 9);
     expect(densityToGramsPerCup(gramsPerCupToDensity(125))).toBeCloseTo(125, 9);
+  });
+});
+
+describe('toShoppingAmount', () => {
+  it.each([
+    [2.5, 3],
+    [3.07, 3],
+    [3.2, 4],
+    [0.1, 1],
+    [4, 4],
+  ])('rounds %d items to %d', (quantity, expected) => {
+    expect(toShoppingAmount({ quantity, unit: 'each' }).quantity).toBe(expected);
+  });
+
+  it('leaves measured amounts alone', () => {
+    expect(toShoppingAmount({ quantity: 1.3, unit: 'cup' })).toEqual({
+      quantity: 1.3,
+      unit: 'cup',
+    });
   });
 });

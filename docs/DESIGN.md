@@ -2,7 +2,7 @@
 
 A locally hosted app for keeping recipes, planning a week of meals, and turning that plan into a single, combined grocery list, with the aim of lowering household food costs.
 
-- **Status:** Phases 1 (ingredients + recipes) and 2 (planner) implemented, plus recipe import (§6.1–6.2)
+- **Status:** Phases 1 (ingredients + recipes), 2 (planner), and 3 (shopping list) implemented, plus recipe import (§6.1–6.2)
 - **Last updated:** 2026-10-27
 
 ---
@@ -175,25 +175,34 @@ API: `GET /api/plan/weeks/:weekStart`, `POST /api/plan/weeks/:weekStart/copy-pre
 
 For a week (seven dates from its start):
 
-1. Expand every entry with a recipe into its ingredient lines, scaled by `entry.servings / recipe.servings`. Skip optional lines and staples (unless the user includes them).
+1. Expand every entry with a recipe into its ingredient lines, scaled by `(entry.servings ?? householdSize) / recipe.servings`. Skip optional lines.
 2. Group by `ingredientId`.
 3. Within each group, convert each amount to its dimension's base unit. Merge across dimensions using `gramsPerMl` / `gramsPerEach` when available; otherwise keep one line per dimension.
-4. Pick a readable display unit for each total (for example, 1,420 ml → "6 cups").
-5. Add manual extras, remove "already have" items, and group by `category`.
+4. Pick a readable display unit for each total (for example, 1,420 ml → "6 cups"). Counted items round up to whole ones, since you can't buy 2 1/2 onions; an overshoot of up to 0.15 rounds down instead, because it usually comes from a conversion estimate (`toShoppingAmount` in `units.ts`).
+5. Attach this week's marks and extras, and sort by `category` (store walk-through order), then name.
 
-Each line keeps a **breakdown** ("Tue tacos: 1, Thu chili: 2") so the user can see where the amount came from.
+Each item keeps a **breakdown** of the meals it's for ("Tue dinner · Tacos: 4 tortillas"), with that meal's exact scaled amount. A line with no amount ("salt to taste") sets an `unmeasured` flag ("as needed").
 
-This runs in a TypeScript service (using `units.ts`), not SQL. SQL fetches the rows; the unit math would be unreadable in SQL. This differs from Jobber, where derived values are pure SQL.
+Staples come back flagged rather than removed: the page shows them in a collapsed "Staples" section, where any of them can still be ticked. "Already have" items also stay in the response, in their own collapsed section, so they can be put back.
+
+This runs in a TypeScript function (`services/shopping/aggregate.ts`, pure and fixture-tested), not SQL. SQL fetches the rows; the unit math would be unreadable in SQL. This differs from Jobber, where derived values are pure SQL.
+
+API: `GET /api/shopping/weeks/:weekStart`, `PUT /api/shopping/weeks/:weekStart/marks/:ingredientId` (`{ mark: "bought" | "have" | null }`), `POST /api/shopping/weeks/:weekStart/extras`, `PUT|DELETE /api/shopping/extras/:id`.
 
 ### 4.6 Shopping list state (stored)
 
 The list itself is derived, but these user decisions are stored:
 
-- `shopping_list_checks`: (`weekStart`, `ingredientId`) → `checkedAt`. Checked off in the store.
-- `shopping_list_have`: (`weekStart`, `ingredientId`). Already in the pantry this week.
-- `shopping_list_extras`: `weekStart`, `text`, `category`, `checkedAt?`. Non-recipe items (paper towels).
+- `shopping_marks`: (`weekStart`, `ingredientId`) → `mark` (`bought` | `have`). No row means still to buy.
+- `shopping_extras`: `weekStart`, `text`, `category`, `boughtAt?`. Non-recipe items (paper towels).
 
 Keys use `ingredientId`, not a line ID, because lines are recomputed whenever the plan changes.
+
+**One mark column, not two tables.** An earlier draft had separate `checks` and `have` tables. "Bought it" and "already had it" can't both be true, and two tables would allow exactly that. One enum column makes the invalid state impossible to store ("make illegal states unrepresentable").
+
+A mark stays if the ingredient later leaves the plan; it's simply not shown, and comes back if the ingredient does. Changing the "week starts on" setting moves week boundaries, so marks saved under the old start dates stop showing. That's acceptable for a weekly list.
+
+The page updates ticks **optimistically** (the cache changes before the server answers, and rolls back on error), so ticking items in a store with weak Wi-Fi doesn't lag.
 
 ### 4.7 Settings
 
@@ -246,6 +255,8 @@ The same query, run for a single recipe, gives "recipes similar to this one" on 
 3. **Parse** (`recipe-ai.ts`). Claude (`claude-opus-5-5`, structured outputs validated by a Zod schema) splits ingredient lines into quantity / unit / preparation and picks a catalog name. For pages without JSON-LD, it reads the whole recipe from the text. The prompt includes the unit keys and the non-archived catalog, and tells Claude to treat page content as data. Server-side fallback is on, so a safety-classifier decline retries on another model.
 4. **Match** (`recipe-import.service.ts`). Catalog names map to IDs by exact, case-insensitive name, so a made-up name can't become a wrong match. Unmatched lines carry a suggested name and category, which the line editor offers as a one-tap "Add to catalog".
 
+**Cost tracking.** Every Claude call logs one line with its token counts (input, output, cache write, cache read), the model that answered (to spot a fallback), and the duration: `Claude readPage usage` in the API log. Multiply by the model's current per-token prices to get the cost of an import.
+
 The feature is on only when `ANTHROPIC_API_KEY` is set (`/api/health` reports `features.recipeImport`). The key stays server-side. `RecipeAi` and `fetchPage` are injected through `AppDeps`, so tests use a fake model and saved HTML and never call the network or the API.
 
 ### 6.2 Recipe import from scans and photos
@@ -270,7 +281,7 @@ The feature is on only when `ANTHROPIC_API_KEY` is set (`/api/health` reports `f
 - **Planner** (home): one card per day (stacked on phones, columns on wide screens), prev/next week and `?week=` in the URL, add/edit/move/remove meals in a dialog, copy last week. Each meal links to its recipe already scaled to that meal's servings. Later: overlap suggestions panel (phase 4); drag and drop on desktop.
 - **Recipes**: search and filter by tag/ingredient; detail page with scaling by servings; edit form with an ingredient-line editor (type-ahead on the catalog, create an ingredient inline). Filters and the scaled serving count live in URL search params (`?q=&tag=`, `?servings=6`), so Back and shared links keep them.
 - **Ingredients**: catalog table; edit category, staple flag, and conversion data; shows the recipes that use each one.
-- **Shopping list**: grouped by store section, checkboxes, "already have", extras, print-friendly layout.
+- **Shopping list**: same week navigation as the planner (`?week=`). Grouped by store section; tick when bought (bought items sink to the bottom of their section); "Have it" moves an item into a collapsed "Already have" section; each item expands to show which meals it's for. Extras are added with a store section and listed in it. Staples sit in a collapsed section. Print shows only what's left to buy.
 - **Settings**: household size, week start.
 
 ---

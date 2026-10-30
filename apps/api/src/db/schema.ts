@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
-import { INGREDIENT_CATEGORIES, MEAL_SLOTS, UNIT_KEYS } from '@meal-planner/shared';
+import { INGREDIENT_CATEGORIES, MEAL_SLOTS, SHOPPING_MARKS, UNIT_KEYS } from '@meal-planner/shared';
 
 // ---------------------------------------------------------------------------
 // Column helpers
@@ -209,5 +209,46 @@ export const settings = sqliteTable(
     check('settings_single_row', sql`${t.id} = 1`),
     check('settings_household_size_check', sql`${t.householdSize} > 0`),
     check('settings_week_starts_on_check', sql`${t.weekStartsOn} BETWEEN 0 AND 6`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Shopping list state (DESIGN §4.6). The list itself is derived from the plan;
+// these are the household's decisions about it, keyed by the week's start date.
+// ---------------------------------------------------------------------------
+
+/** "Bought it" or "already have it" for one ingredient in one week. No row means neither. */
+export const shoppingMarks = sqliteTable(
+  'shopping_marks',
+  {
+    weekStart: text('week_start').notNull(),
+    ingredientId: text('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id, { onDelete: 'cascade' }),
+    mark: text('mark', { enum: SHOPPING_MARKS }).notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weekStart, t.ingredientId] }),
+    check('shopping_marks_mark_check', oneOf(t.mark, SHOPPING_MARKS)),
+  ],
+);
+
+/** Things to buy that aren't in a recipe (paper towels). */
+export const shoppingExtras = sqliteTable(
+  'shopping_extras',
+  {
+    id: id(),
+    weekStart: text('week_start').notNull(),
+    text: text('text').notNull(),
+    category: text('category', { enum: INGREDIENT_CATEGORIES }).notNull().default('other'),
+    boughtAt: text('bought_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('shopping_extras_week_idx').on(t.weekStart, t.createdAt),
+    check('shopping_extras_category_check', oneOf(t.category, INGREDIENT_CATEGORIES)),
+    check('shopping_extras_text_check', sql`length(trim(${t.text})) > 0`),
   ],
 );

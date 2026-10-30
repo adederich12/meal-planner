@@ -23,3 +23,12 @@ export const planKeys = {
   all: ['plan'] as const,
   week: (weekStart: string) => [...planKeys.all, 'week', weekStart] as const,
 };
+
+/**
+ * Under planKeys on purpose: the list is derived from the plan, so anything
+ * that invalidates the plan (entries, recipes, settings) refreshes it too.
+ */
+export const shoppingKeys = {
+  all: [...planKeys.all, 'shopping'] as const,
+  week: (weekStart: string) => [...shoppingKeys.all, weekStart] as const,
+};

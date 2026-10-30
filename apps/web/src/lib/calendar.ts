@@ -4,6 +4,8 @@
  * the browser's clock and format for display.
  */
 
+import { startOfWeek, weekDates } from '@meal-planner/shared';
+
 /** Today in the browser's time zone, as YYYY-MM-DD. */
 export function todayLocal(now = new Date()): string {
   const y = now.getFullYear();
@@ -24,6 +26,9 @@ function format(date: string, options: Intl.DateTimeFormatOptions): string {
 export const dayLabel = (date: string) =>
   format(date, { weekday: 'short', month: 'short', day: 'numeric' });
 
+/** "Sun" */
+export const weekdayShort = (date: string) => format(date, { weekday: 'short' });
+
 /** "Sunday" */
 export const weekdayName = (date: string) => format(date, { weekday: 'long' });
 
@@ -35,3 +40,19 @@ export function rangeLabel(first: string, last: string): string {
     : format(last, { month: 'short', day: 'numeric' });
   return `${format(first, { month: 'short', day: 'numeric' })} – ${end}`;
 }
+
+/**
+ * Which week a page shows, from its `?week=` search param (any date in the
+ * week; absent means this week). Normalised to the week's first day, so a
+ * saved link still works after the "week starts on" setting changes.
+ */
+export function resolveWeek(searchWeek: string | undefined, today: string, weekStartsOn: number) {
+  const thisWeek = startOfWeek(today, weekStartsOn);
+  const weekStart = startOfWeek(searchWeek ?? today, weekStartsOn);
+  const offset = Math.round((Date.parse(weekStart) - Date.parse(thisWeek)) / WEEK_MS);
+  const title =
+    offset === 0 ? 'This week' : offset === 1 ? 'Next week' : offset === -1 ? 'Last week' : null;
+  return { thisWeek, weekStart, dates: weekDates(weekStart), offset, title };
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;

@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { IngredientInput, IngredientListQuery } from '@meal-planner/shared';
 import { ingredientService } from '../services/ingredients.service';
-import { ingredientKeys, recipeKeys } from './keys';
+import { ingredientKeys, planKeys, recipeKeys } from './keys';
 
 export const ingredientsQuery = (query: IngredientListQuery = {}) =>
   queryOptions({
@@ -18,13 +18,14 @@ export const ingredientQuery = (id: string) =>
     queryFn: () => ingredientService.get(id),
   });
 
-/** Recipes embed ingredient data (name, count noun), so they're refreshed too. */
+/** Recipes and the shopping list embed ingredient data (name, count noun), so they're refreshed too. */
 function useInvalidate() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ingredientKeys.all }),
       qc.invalidateQueries({ queryKey: recipeKeys.all }),
+      qc.invalidateQueries({ queryKey: planKeys.all }),
     ]);
 }
 
