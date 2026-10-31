@@ -132,3 +132,20 @@
     @apply font-sans;
   }
 }
+
+/* Printing (recipes, the shopping list). Pages add print: utilities for the rest. */
+@media print {
+  @page {
+    margin: 1.5cm;
+  }
+  /* Don't split one ingredient or step across two pages. */
+  li,
+  p {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+}

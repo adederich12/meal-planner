@@ -9,6 +9,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -20,6 +21,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { recipeQuery, useSetRecipeArchived } from '@/queries/recipes.queries';
+
+/** On paper, cards lose their frame and padding; the page margins are enough. */
+const PRINT_FLAT = 'print:gap-2 print:rounded-none print:ring-0 print:[--card-spacing:0px]';
 
 const SearchSchema = z.object({
   /** Scale to this many servings. Absent = as written. */
@@ -61,7 +65,7 @@ function RecipePage() {
     <div className="mx-auto max-w-3xl">
       <Link
         to="/recipes"
-        className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-sm"
+        className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-sm print:hidden"
       >
         <ArrowLeft className="size-4" /> Recipes
       </Link>
@@ -69,6 +73,10 @@ function RecipePage() {
         title={recipe.name}
         actions={
           <>
+            {/* Prints what's on screen, including the scaled amounts. */}
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer /> Print
+            </Button>
             <Button variant="outline" asChild>
               <Link to="/recipes/$recipeId/edit" params={{ recipeId }}>
                 <Pencil /> Edit
@@ -81,26 +89,32 @@ function RecipePage() {
         <RecipeMeta recipe={recipe} />
       </PageHeader>
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <Card className="self-start">
+      {/* Side by side on paper too: a printed page is narrower than the md breakpoint. */}
+      <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] print:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] print:gap-8">
+        <Card className={`self-start ${PRINT_FLAT}`}>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle>Ingredients</CardTitle>
             <div className="flex items-center gap-1" role="group" aria-label="Servings">
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="print:hidden"
                 aria-label="Fewer servings"
                 disabled={servings <= 1}
                 onClick={() => setServings(servings - 1)}
               >
                 <Minus />
               </Button>
-              <span className="min-w-20 text-center text-sm tabular-nums" aria-live="polite">
+              <span
+                className="min-w-20 text-center text-sm tabular-nums print:min-w-0 print:text-right"
+                aria-live="polite"
+              >
                 {servings} serving{servings === 1 ? '' : 's'}
               </span>
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="print:hidden"
                 aria-label="More servings"
                 disabled={servings >= 100}
                 onClick={() => setServings(servings + 1)}
@@ -115,7 +129,7 @@ function RecipePage() {
                 Scaled from {recipe.servings}.{' '}
                 <button
                   type="button"
-                  className="underline"
+                  className="underline print:hidden"
                   onClick={() => setServings(recipe.servings)}
                 >
                   Reset
@@ -135,7 +149,10 @@ function RecipePage() {
                         {line.preparation && (
                           <span className="text-muted-foreground">, {line.preparation}</span>
                         )}
-                        {toTaste && <span className="text-muted-foreground"> (to taste)</span>}
+                        {/* Imported lines often already say "to taste" in their preparation. */}
+                        {toTaste && !/to taste/i.test(line.preparation ?? '') && (
+                          <span className="text-muted-foreground"> (to taste)</span>
+                        )}
                       </span>
                       {line.isOptional && <Badge variant="outline">optional</Badge>}
                     </li>
@@ -146,8 +163,8 @@ function RecipePage() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-4 self-start">
-          <Card>
+        <div className="grid gap-4 self-start print:gap-6">
+          <Card className={PRINT_FLAT}>
             <CardHeader>
               <CardTitle>Instructions</CardTitle>
             </CardHeader>
@@ -160,7 +177,7 @@ function RecipePage() {
             </CardContent>
           </Card>
           {recipe.notes && (
-            <Card>
+            <Card className={PRINT_FLAT}>
               <CardHeader>
                 <CardTitle>Notes</CardTitle>
               </CardHeader>
@@ -201,7 +218,9 @@ function RecipeMeta({ recipe: r }: { recipe: Recipe }) {
           rel="noreferrer noopener"
           className="flex items-center gap-1 underline underline-offset-2"
         >
-          Source <ExternalLink className="size-3.5" />
+          Source <ExternalLink className="size-3.5 print:hidden" />
+          {/* A link does nothing on paper; show where it went. */}
+          <span className="hidden print:inline">({hostname(r.sourceUrl)})</span>
         </a>
       )}
       {r.tags.length > 0 && (
@@ -215,6 +234,14 @@ function RecipeMeta({ recipe: r }: { recipe: Recipe }) {
       )}
     </div>
   );
+}
+
+function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
 }
 
 /** Archive is the only delete: it hides the recipe but keeps it for plans and history. */
