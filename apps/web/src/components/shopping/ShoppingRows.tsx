@@ -24,12 +24,14 @@ function Row({
 }) {
   return (
     // Bought rows don't print: the paper list is what's left to get.
-    <li className={cn('py-2', bought && 'print:hidden')}>
-      <div className="flex items-center gap-3">
+    <li className={cn('py-2 print:py-0.5', bought && 'print:hidden')}>
+      <div className="flex items-center gap-3 print:gap-2">
         <Checkbox
           checked={bought}
           onCheckedChange={(v) => onBought(v === true)}
           aria-label={`Bought ${label}`}
+          // Smaller on paper, with a border dark enough to print.
+          className="print:border-foreground/50 print:size-3 print:rounded-[2px]"
         />
         <div
           className={cn(
@@ -38,7 +40,11 @@ function Row({
           )}
         >
           <span className="min-w-0">{label}</span>
-          {amount && <span className="text-muted-foreground text-sm tabular-nums">{amount}</span>}
+          {amount && (
+            <span className="text-muted-foreground text-sm tabular-nums print:text-[9pt]">
+              {amount}
+            </span>
+          )}
         </div>
         <div className="shrink-0 print:hidden">{action}</div>
       </div>

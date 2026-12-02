@@ -115,8 +115,9 @@ function ListBody({ list, weekStart }: { list: ShoppingList; weekStart: string }
   );
 
   return (
-    <div className="grid max-w-2xl gap-5">
-      <div className="grid gap-3">
+    // On paper: two newspaper-style columns of sections, in smaller type.
+    <div className="grid max-w-2xl gap-5 print:block print:max-w-none print:columns-2 print:gap-x-8 print:text-[10pt] print:leading-snug">
+      <div className="grid gap-3 print:hidden">
         <p className="text-muted-foreground text-sm print:hidden">
           {list.recipeMeals === 0 ? (
             <>
@@ -183,8 +184,8 @@ function byBought<T>(rows: T[], isBought: (row: T) => boolean): T[] {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="bg-card rounded-lg border px-4 py-2 print:break-inside-avoid print:border-0 print:p-0">
-      <h2 className="text-muted-foreground pt-1 text-xs font-medium tracking-wide uppercase">
+    <section className="bg-card rounded-lg border px-4 py-2 print:mb-3 print:break-inside-avoid print:border-0 print:p-0">
+      <h2 className="text-muted-foreground pt-1 text-xs font-medium tracking-wide uppercase print:pt-0 print:pb-0.5 print:text-[8pt]">
         {title}
       </h2>
       <ul className="divide-y">{children}</ul>

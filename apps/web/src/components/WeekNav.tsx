@@ -15,32 +15,35 @@ export function WeekNav({
   thisWeek: string;
   onGo: (weekStart: string) => void;
 }) {
+  const range = rangeLabel(dates[0]!, dates[6]!);
   return (
-    <div className="flex items-center gap-1 print:hidden">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Previous week"
-        onClick={() => onGo(addDays(weekStart, -7))}
-      >
-        <ChevronLeft />
-      </Button>
-      <span className="text-foreground min-w-28 text-center tabular-nums">
-        {rangeLabel(dates[0]!, dates[6]!)}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Next week"
-        onClick={() => onGo(addDays(weekStart, 7))}
-      >
-        <ChevronRight />
-      </Button>
-      {weekStart !== thisWeek && (
-        <Button variant="link" size="sm" onClick={() => onGo(thisWeek)}>
-          Back to this week
+    <>
+      {/* Paper has no buttons, but still needs to say which week it is. */}
+      <span className="text-foreground hidden tabular-nums print:inline">{range}</span>
+      <div className="flex items-center gap-1 print:hidden">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Previous week"
+          onClick={() => onGo(addDays(weekStart, -7))}
+        >
+          <ChevronLeft />
         </Button>
-      )}
-    </div>
+        <span className="text-foreground min-w-28 text-center tabular-nums">{range}</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Next week"
+          onClick={() => onGo(addDays(weekStart, 7))}
+        >
+          <ChevronRight />
+        </Button>
+        {weekStart !== thisWeek && (
+          <Button variant="link" size="sm" onClick={() => onGo(thisWeek)}>
+            Back to this week
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
