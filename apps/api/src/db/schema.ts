@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
-import { INGREDIENT_CATEGORIES, UNIT_KEYS } from '@meal-planner/shared';
+import { INGREDIENT_CATEGORIES, MEAL_SLOTS, SHOPPING_MARKS, UNIT_KEYS } from '@meal-planner/shared';
 
 // ---------------------------------------------------------------------------
 // Column helpers
@@ -152,6 +152,48 @@ export const recipeTags = sqliteTable(
 );
 
 // ---------------------------------------------------------------------------
+// Meal plan (DESIGN §4.4). Entries are keyed by calendar date, not by a
+// week row, so changing the week's start day just regroups them.
+// ---------------------------------------------------------------------------
+
+export const mealPlanEntries = sqliteTable(
+  'meal_plan_entries',
+  {
+    id: id(),
+    /** YYYY-MM-DD. */
+    date: text('date').notNull(),
+    slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
+    /** Null for a free-text entry ("leftovers", "eating out"). Recipes are never hard-deleted. */
+    recipeId: text('recipe_id').references(() => recipes.id, { onDelete: 'restrict' }),
+    /** Required when recipeId is null. */
+    label: text('label'),
+    /** Null means the household size setting. */
+    servings: integer('servings'),
+    /** Order within the date and slot. */
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('meal_plan_entries_date_idx').on(t.date, t.slot, t.sortOrder),
+    index('meal_plan_entries_recipe_idx').on(t.recipeId),
+    check('meal_plan_entries_slot_check', oneOf(t.slot, MEAL_SLOTS)),
+    check(
+      'meal_plan_entries_date_check',
+      sql`${t.date} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`,
+    ),
+    check(
+      'meal_plan_entries_target_check',
+      sql`${t.recipeId} IS NOT NULL OR (${t.label} IS NOT NULL AND ${t.label} <> '')`,
+    ),
+    check(
+      'meal_plan_entries_servings_check',
+      sql`${t.servings} IS NULL OR ${t.servings} BETWEEN 1 AND 100`,
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Settings (DESIGN §4.7): a single row with id = 1.
 // ---------------------------------------------------------------------------
 
@@ -167,5 +209,46 @@ export const settings = sqliteTable(
     check('settings_single_row', sql`${t.id} = 1`),
     check('settings_household_size_check', sql`${t.householdSize} > 0`),
     check('settings_week_starts_on_check', sql`${t.weekStartsOn} BETWEEN 0 AND 6`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Shopping list state (DESIGN §4.6). The list itself is derived from the plan;
+// these are the household's decisions about it, keyed by the week's start date.
+// ---------------------------------------------------------------------------
+
+/** "Bought it" or "already have it" for one ingredient in one week. No row means neither. */
+export const shoppingMarks = sqliteTable(
+  'shopping_marks',
+  {
+    weekStart: text('week_start').notNull(),
+    ingredientId: text('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id, { onDelete: 'cascade' }),
+    mark: text('mark', { enum: SHOPPING_MARKS }).notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weekStart, t.ingredientId] }),
+    check('shopping_marks_mark_check', oneOf(t.mark, SHOPPING_MARKS)),
+  ],
+);
+
+/** Things to buy that aren't in a recipe (paper towels). */
+export const shoppingExtras = sqliteTable(
+  'shopping_extras',
+  {
+    id: id(),
+    weekStart: text('week_start').notNull(),
+    text: text('text').notNull(),
+    category: text('category', { enum: INGREDIENT_CATEGORIES }).notNull().default('other'),
+    boughtAt: text('bought_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('shopping_extras_week_idx').on(t.weekStart, t.createdAt),
+    check('shopping_extras_category_check', oneOf(t.category, INGREDIENT_CATEGORIES)),
+    check('shopping_extras_text_check', sql`length(trim(${t.text})) > 0`),
   ],
 );

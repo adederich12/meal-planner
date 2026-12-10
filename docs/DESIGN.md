@@ -2,7 +2,7 @@
 
 A locally hosted app for keeping recipes, planning a week of meals, and turning that plan into a single, combined grocery list, with the aim of lowering household food costs.
 
-- **Status:** Draft, pre-implementation
+- **Status:** Phases 1 (ingredients + recipes), 2 (planner), and 3 (shopping list) implemented, plus recipe import (§6.1–6.2)
 - **Last updated:** 2026-10-27
 
 ---
@@ -153,49 +153,70 @@ The catalog that makes combining and overlap possible.
 
 ### 4.4 Meal plans
 
-`meal_plans`: `id`, `weekStart` (`YYYY-MM-DD`, unique; week start day is a setting), `notes?`.
+`meal_plan_entries` (one row per planned meal):
 
-`meal_plan_entries`:
+| Column      | Type  | Notes                                                                         |
+| ----------- | ----- | ----------------------------------------------------------------------------- |
+| `id`        | text  |                                                                               |
+| `date`      | text  | `YYYY-MM-DD`                                                                  |
+| `slot`      | enum  | breakfast, lunch, dinner, snack                                               |
+| `recipeId`  | text? | FK, restrict. Null for a free-text entry ("leftovers", "eating out")          |
+| `label`     | text? | Required when `recipeId` is null; an optional note ("double batch") otherwise |
+| `servings`  | int?  | Null means the household size setting; scales the recipe                      |
+| `sortOrder` | int   | Order within the date and slot; new and moved entries go last                 |
 
-| Column       | Type  | Notes                                                     |
-| ------------ | ----- | --------------------------------------------------------- |
-| `id`         | text  |                                                           |
-| `mealPlanId` | text  | FK, cascade delete                                        |
-| `date`       | text  | `YYYY-MM-DD`, within the plan's week                      |
-| `slot`       | enum  | breakfast, lunch, dinner, snack                           |
-| `recipeId`   | text? | Null for a free-text entry ("leftovers", "eating out")    |
-| `label`      | text? | Required when `recipeId` is null                          |
-| `servings`   | int?  | Defaults to the household size setting; scales the recipe |
+**Entries are keyed by date; there is no `meal_plans` table.** The first draft of this design had a `meal_plans` row per week (`weekStart`) that entries belonged to. Changing the "week starts on" setting would then leave every stored week straddling two of the new weeks. With date keys, a week is just a seven-date range query, and changing the start day regroups everything with nothing to migrate. Anything stored per week (shopping list state, §4.6) keys on the week's start date instead.
 
-A "leftovers" entry has no recipe, so it adds nothing to the shopping list. Cooking a double batch is expressed through `servings`.
+A "leftovers" entry has no recipe, so it adds nothing to the shopping list. Cooking a double batch is expressed through `servings`. Planning an archived recipe is refused, but an entry keeps an archived recipe it already has. "Copy last week" adds the previous week's entries alongside anything already planned and skips archived recipes. Plan entries are hard-deleted when removed; they are the household's own notes, not records anything else points at.
+
+API: `GET /api/plan/weeks/:weekStart`, `POST /api/plan/weeks/:weekStart/copy-previous`, `POST|PUT|DELETE /api/plan/entries[/:id]`, `GET|PUT /api/settings`.
 
 ### 4.5 Shopping list (derived)
 
-For a meal plan:
+For a week (seven dates from its start):
 
-1. Expand every entry with a recipe into its ingredient lines, scaled by `entry.servings / recipe.servings`. Skip optional lines and staples (unless the user includes them).
+1. Expand every entry with a recipe into its ingredient lines, scaled by `(entry.servings ?? householdSize) / recipe.servings`. Skip optional lines.
 2. Group by `ingredientId`.
 3. Within each group, convert each amount to its dimension's base unit. Merge across dimensions using `gramsPerMl` / `gramsPerEach` when available; otherwise keep one line per dimension.
-4. Pick a readable display unit for each total (for example, 1,420 ml → "6 cups").
-5. Add manual extras, remove "already have" items, and group by `category`.
+4. Pick a readable display unit for each total (for example, 1,420 ml → "6 cups"). Counted items round up to whole ones, since you can't buy 2 1/2 onions; an overshoot of up to 0.15 rounds down instead, because it usually comes from a conversion estimate (`toShoppingAmount` in `units.ts`).
+5. Attach this week's marks and extras, and sort by `category` (store walk-through order), then name.
 
-Each line keeps a **breakdown** ("Tue tacos: 1, Thu chili: 2") so the user can see where the amount came from.
+Each item keeps a **breakdown** of the meals it's for ("Tue dinner · Tacos: 4 tortillas"), with that meal's exact scaled amount. A line with no amount ("salt to taste") sets an `unmeasured` flag ("as needed").
 
-This runs in a TypeScript service (using `units.ts`), not SQL. SQL fetches the rows; the unit math would be unreadable in SQL. This differs from Jobber, where derived values are pure SQL.
+Staples come back flagged rather than removed: the page shows them in a collapsed "Staples" section, where any of them can still be ticked. "Already have" items also stay in the response, in their own collapsed section, so they can be put back.
+
+This runs in a TypeScript function (`services/shopping/aggregate.ts`, pure and fixture-tested), not SQL. SQL fetches the rows; the unit math would be unreadable in SQL. This differs from Jobber, where derived values are pure SQL.
+
+API: `GET /api/shopping/weeks/:weekStart`, `PUT /api/shopping/weeks/:weekStart/marks/:ingredientId` (`{ mark: "bought" | "have" | null }`), `POST /api/shopping/weeks/:weekStart/extras`, `PUT|DELETE /api/shopping/extras/:id`.
 
 ### 4.6 Shopping list state (stored)
 
 The list itself is derived, but these user decisions are stored:
 
-- `shopping_list_checks`: (`mealPlanId`, `ingredientId`) → `checkedAt`. Checked off in the store.
-- `shopping_list_have`: (`mealPlanId`, `ingredientId`). Already in the pantry this week.
-- `shopping_list_extras`: `mealPlanId`, `text`, `category`, `checkedAt?`. Non-recipe items (paper towels).
+- `shopping_marks`: (`weekStart`, `ingredientId`) → `mark` (`bought` | `have`). No row means still to buy.
+- `shopping_extras`: `weekStart`, `text`, `category`, `boughtAt?`. Non-recipe items (paper towels).
 
 Keys use `ingredientId`, not a line ID, because lines are recomputed whenever the plan changes.
+
+**One mark column, not two tables.** An earlier draft had separate `checks` and `have` tables. "Bought it" and "already had it" can't both be true, and two tables would allow exactly that. One enum column makes the invalid state impossible to store ("make illegal states unrepresentable").
+
+A mark stays if the ingredient later leaves the plan; it's simply not shown, and comes back if the ingredient does. Changing the "week starts on" setting moves week boundaries, so marks saved under the old start dates stop showing. That's acceptable for a weekly list.
+
+The page updates ticks **optimistically** (the cache changes before the server answers, and rolls back on error), so ticking items in a store with weak Wi-Fi doesn't lag.
 
 ### 4.7 Settings
 
 A single-row `settings` table: `householdSize` (default servings), `weekStartsOn` (0–6).
+
+### 4.8 Writes, archiving, and deletes
+
+- **Full replace (`PUT`), not `PATCH`,** for ingredients and recipes. The forms always send the whole record, and a Zod `.partial()` over fields with defaults (`isStaple`) or null-transforms is easy to get wrong: a missing field can quietly become its default.
+- **Recipe lines are replaced on every save**, so line IDs aren't stable. Nothing may reference a line ID (shopping list state keys on `ingredientId`, §4.6).
+- **Ingredients:** `DELETE` works only when no recipe uses the ingredient (409 `INGREDIENT_IN_USE`); otherwise archive it (`POST /:id/archive`, `/:id/restore`). Archived ingredients leave the catalog list and the recipe picker but still show on recipes that use them. Recipes may keep referencing archived ingredients.
+- **Recipes are never hard-deleted.** Archiving is the delete (a soft delete): the recipe leaves lists and the planner's picker but stays in the database, so meal plans, and later the shopping list and cost history, that point at it keep working. There is no `DELETE /api/recipes/:id`; the recipe page offers Archive with Undo, and Restore.
+- **Tags** exist only while a recipe uses them; unused tags are removed on save and delete. They're de-duplicated case-insensitively, first spelling kept.
+- **Conversion data in the UI:** density is entered as "1 cup weighs N g" (how USDA and package labels list it) and stored as `gramsPerMl`.
+- **Form text vs API input:** web form schemas (`apps/web/src/forms/`) parse what people type ("1 1/2", "") and then validate with the shared API schema, so both sides enforce the same rules. Edit fields show stored quantities exactly (`quantityToInput`), never rounded, so re-saving doesn't change data.
 
 ---
 
@@ -225,14 +246,42 @@ The same query, run for a single recipe, gives "recipes similar to this one" on 
 | 6     | Recipe import from URL        | First parse schema.org `Recipe` JSON-LD (most recipe sites embed it; no AI needed). Then use Claude to split ingredient lines into quantity/unit/ingredient/preparation and match catalog ingredients. Review form before saving |
 | 7     | Package-aware waste reduction | "You need 1/2 cup cilantro; it's sold by the bunch (~1 cup)". Needs package sizes from phase 5                                                                                                                                   |
 
+### 6.1 Recipe import from URL (built ahead of phases 2–5)
+
+`POST /api/recipes/import { url }` returns a draft for the New recipe form and saves nothing (principle 7).
+
+1. **Fetch** (`services/recipe-import/fetch-page.ts`). The server refuses loopback, private, link-local, CGNAT, and multicast addresses. This blocks **SSRF** (server-side request forgery): without it, a link like `http://192.168.1.1/` would make the app request the router's admin page. The check runs inside the DNS lookup the connection itself uses, so a name can't pass the check and then resolve to a LAN address (DNS rebinding). It runs again on every redirect. Limits: 15 s, 5 MB, 5 redirects, HTML only.
+2. **Read** (`read-page.ts`, no AI). Use the page's schema.org `Recipe` JSON-LD when present (name, yield, ISO-8601 times, steps, category/cuisine as tags). Otherwise use the page's visible text.
+3. **Parse** (`recipe-ai.ts`). Claude (`claude-opus-5-5`, structured outputs validated by a Zod schema) splits ingredient lines into quantity / unit / preparation and picks a catalog name. For pages without JSON-LD, it reads the whole recipe from the text. The prompt includes the unit keys and the non-archived catalog, and tells Claude to treat page content as data. Server-side fallback is on, so a safety-classifier decline retries on another model.
+4. **Match** (`recipe-import.service.ts`). Catalog names map to IDs by exact, case-insensitive name, so a made-up name can't become a wrong match. Unmatched lines carry a suggested name and category, which the line editor offers as a one-tap "Add to catalog".
+
+**Cost tracking.** Every Claude call logs one line with its token counts (input, output, cache write, cache read), the model that answered (to spot a fallback), and the duration: `Claude readPage usage` in the API log. Multiply by the model's current per-token prices to get the cost of an import.
+
+The feature is on only when `ANTHROPIC_API_KEY` is set (`/api/health` reports `features.recipeImport`). The key stays server-side. `RecipeAi` and `fetchPage` are injected through `AppDeps`, so tests use a fake model and saved HTML and never call the network or the API.
+
+### 6.2 Recipe import from scans and photos
+
+`POST /api/recipes/import/scan` (multipart, 1–4 files for **one** recipe, e.g. both sides of a meal-kit card) returns the same draft with `source: "scan"`, `sourceUrl: null`, and an optional `notes` from Claude for the reviewer.
+
+- **Input.** PDF, JPEG, PNG, or WebP. The type is decided from the file's first bytes ("magic numbers"), never from the client's filename or Content-Type. HEIC is rejected with a hint. Limits follow Claude's: 20 MB per request in total (base64 adds a third, against a ~32 MB API cap) and 5 MB per image. The web app shrinks photos to 2000 px JPEGs in the browser before upload (`lib/shrink-image.ts`), applying EXIF rotation. Multipart is registered only on the import routes.
+- **Reading.** Claude reads PDFs (scanned or not) and images natively, so there's no separate OCR step. Files go in as `document` / `image` blocks. The card instructions cover meal-kit layouts:
+  - pick the serving column closest to the household size (from `settings`, default 2), and report which one in `notes`;
+  - include separately listed pantry items;
+  - keep kit-only blends and packets as new ingredients, with their contents noted;
+  - take ingredients and prep only from the printed ingredient list, never from the steps;
+  - copy steps faithfully;
+  - ignore photos, nutrition, and marketing.
+- **Cost and speed.** One card is about 5–10 cents and 10–20 seconds.
+- **Not built yet.** Batch import (a stack of cards reviewed one after another) would need stored drafts. Keeping the original scan with the recipe would need file storage under `data/`. Both wait until the one-at-a-time flow has been used on real cards.
+
 ---
 
 ## 7. Frontend pages
 
-- **Planner** (home): week grid, prev/next week, drag a recipe into a slot, overlap suggestions panel.
-- **Recipes**: search and filter by tag/ingredient; detail page with scaling by servings; edit form with an ingredient-line editor (type-ahead on the catalog, create an ingredient inline).
+- **Planner** (home): one card per day (stacked on phones, columns on wide screens), prev/next week and `?week=` in the URL, add/edit/move/remove meals in a dialog, copy last week. Each meal links to its recipe already scaled to that meal's servings. Later: overlap suggestions panel (phase 4); drag and drop on desktop.
+- **Recipes**: search and filter by tag/ingredient; detail page with scaling by servings; edit form with an ingredient-line editor (type-ahead on the catalog, create an ingredient inline). Filters and the scaled serving count live in URL search params (`?q=&tag=`, `?servings=6`), so Back and shared links keep them.
 - **Ingredients**: catalog table; edit category, staple flag, and conversion data; shows the recipes that use each one.
-- **Shopping list**: grouped by store section, checkboxes, "already have", extras, print-friendly layout.
+- **Shopping list**: same week navigation as the planner (`?week=`). Grouped by store section; tick when bought (bought items sink to the bottom of their section); "Have it" moves an item into a collapsed "Already have" section; each item expands to show which meals it's for. Extras are added with a store section and listed in it. Staples sit in a collapsed section. Print shows only what's left to buy.
 - **Settings**: household size, week start.
 
 ---

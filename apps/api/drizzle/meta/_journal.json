@@ -8,6 +8,20 @@
       "when": 1793123270816,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1793134876530,
+      "tag": "0001_planner",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1793367941335,
+      "tag": "0002_shopping",
+      "breakpoints": true
     }
   ]
 }
