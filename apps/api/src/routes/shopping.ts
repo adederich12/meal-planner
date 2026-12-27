@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   ApiErrorSchema,
   CalendarDateSchema,
+  RemindersExportResultSchema,
   ShoppingExtraInputSchema,
   ShoppingExtraSchema,
   ShoppingListSchema,
@@ -64,6 +65,28 @@ export function shoppingRoutes(deps: AppDeps): FastifyPluginAsyncZod {
       },
       async (req, reply) =>
         reply.status(201).send(shopping.addExtra(req.params.weekStart, req.body)),
+    );
+
+    app.post(
+      '/shopping/weeks/:weekStart/reminders',
+      {
+        schema: {
+          tags: ['shopping'],
+          summary: 'Add what’s left to buy to Apple Reminders on the Mac running the app',
+          description:
+            'Creates one Reminders list per week. Running it again adds new items and updates amounts; it never duplicates, un-ticks, or deletes.',
+          params: WeekParams,
+          // Requiring a JSON body makes browsers preflight cross-site calls, which
+          // fail, so another website can't trigger this (CSRF).
+          body: z.object({}),
+          response: {
+            200: RemindersExportResultSchema,
+            400: ApiErrorSchema,
+            502: ApiErrorSchema,
+          },
+        },
+      },
+      async (req) => shopping.exportToReminders(req.params.weekStart),
     );
 
     app.put(

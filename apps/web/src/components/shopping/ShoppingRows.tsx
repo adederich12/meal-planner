@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
-import type { ShoppingExtra, ShoppingItem, ShoppingMark } from '@meal-planner/shared';
+import {
+  itemAmountText,
+  type ShoppingExtra,
+  type ShoppingItem,
+  type ShoppingMark,
+} from '@meal-planner/shared';
 import { SLOT_LABELS } from '@/components/planner/format';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -62,19 +67,13 @@ export function ItemRow({
   onMark: (mark: ShoppingMark | null) => void;
 }) {
   const have = item.mark === 'have';
-  const measured = item.amounts.map((a) => a.text).join(' + ');
-  const amountText = !item.unmeasured
-    ? measured
-    : measured
-      ? `${measured} + to taste`
-      : 'as needed';
 
   return (
     <Row
       bought={item.mark === 'bought'}
       onBought={(bought) => onMark(bought ? 'bought' : null)}
       label={item.name}
-      amount={amountText}
+      amount={itemAmountText(item)}
       action={
         <Button variant="ghost" size="sm" onClick={() => onMark(have ? null : 'have')}>
           {have ? 'Need it' : 'Have it'}

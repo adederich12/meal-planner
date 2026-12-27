@@ -5,6 +5,7 @@ A locally hosted app for keeping recipes, planning the week's meals, and turning
 - Recipes built from a shared ingredient catalog, with unit conversion (cups ↔ grams ↔ items)
 - Weekly planner with per-meal servings
 - Combined shopping list grouped by store section
+- Send the list to Apple Reminders (when the app runs on a Mac), or copy it as text
 - Suggestions for recipes that reuse ingredients you're already buying
 - Usable from phones on your home Wi-Fi; never exposed to the internet
 
@@ -36,6 +37,10 @@ npm start
 ```
 
 The log prints the address to open on a phone (for example `http://192.168.1.10:3002`). The first time, Windows asks whether to let Node through the firewall: allow **Private networks** only, and check your home Wi-Fi is set to _Private_ in Windows network settings. Don't set up port forwarding on your router. See [DESIGN §9](docs/DESIGN.md#9-home-network-access) for how the app stays off the internet.
+
+## Sending the shopping list to an iPhone
+
+When the app runs on a Mac, the shopping page has a **Reminders** button. It adds what's left to buy to a list for that week in the Mac's Reminders app, and iCloud syncs it to an iPhone signed in to the same Apple Account (turn on Reminders under iCloud settings on both). The first time, macOS asks whether to allow control of Reminders: choose **Allow**. If you missed it, turn it on in System Settings → Privacy & Security → Automation.
 
 ## Scripts
 

@@ -1,7 +1,9 @@
 import { and, asc, count, eq, gte, isNotNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
+  shoppingExportLines,
   weekDates,
+  type RemindersExportResult,
   type ShoppingExtra,
   type ShoppingExtraInputSchema,
   type ShoppingList,
@@ -16,7 +18,7 @@ import {
   shoppingExtras,
   shoppingMarks,
 } from '../../db/schema.js';
-import { NotFoundError } from '../../errors.js';
+import { BadRequestError, NotFoundError } from '../../errors.js';
 import { createSettingsService } from '../settings.service.js';
 import { aggregateLines } from './aggregate.js';
 
@@ -174,10 +176,38 @@ export function createShoppingService(deps: AppDeps) {
     if (deleted.changes === 0) throw new NotFoundError('Shopping extra', id);
   }
 
-  return { week, setMark, addExtra, replaceExtra, removeExtra };
+  /** Adds what's left to buy to a Reminders list for the week (DESIGN §4.9). */
+  async function exportToReminders(weekStart: string): Promise<RemindersExportResult> {
+    if (!deps.reminders) {
+      throw new BadRequestError(
+        'REMINDERS_UNAVAILABLE',
+        'Adding to Reminders only works when the app is running on a Mac',
+      );
+    }
+    const list = week(weekStart);
+    const lines = shoppingExportLines(list);
+    if (lines.length === 0) {
+      throw new BadRequestError('NOTHING_TO_BUY', 'There’s nothing left to buy on this list');
+    }
+    const listName = remindersListName(list.dates);
+    return { listName, ...(await deps.reminders(listName, lines)) };
+  }
+
+  return { week, setMark, addExtra, replaceExtra, removeExtra, exportToReminders };
 }
 
 export type ShoppingService = ReturnType<typeof createShoppingService>;
+
+/** "Shopping Nov 1 – Nov 7". One list per week, so exporting again finds the same one. */
+function remindersListName(dates: string[]): string {
+  const day = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  return `Shopping ${day(dates[0]!)} – ${day(dates[6]!)}`;
+}
 
 function extraToApi(row: ExtraRow): ShoppingExtra {
   return { id: row.id, text: row.text, category: row.category, bought: row.boughtAt !== null };

@@ -86,3 +86,8 @@ export function useAddExtra(weekStart: string) {
     onSuccess: () => invalidateWeek(qc, weekStart),
   });
 }
+
+/** Changes nothing in the app, so there's no cache to refresh. */
+export function useExportToReminders(weekStart: string) {
+  return useMutation({ mutationFn: () => shoppingService.exportToReminders(weekStart) });
+}

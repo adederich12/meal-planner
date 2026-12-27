@@ -218,6 +218,18 @@ A single-row `settings` table: `householdSize` (default servings), `weekStartsOn
 - **Conversion data in the UI:** density is entered as "1 cup weighs N g" (how USDA and package labels list it) and stored as `gramsPerMl`.
 - **Form text vs API input:** web form schemas (`apps/web/src/forms/`) parse what people type ("1 1/2", "") and then validate with the shared API schema, so both sides enforce the same rules. Edit fields show stored quantities exactly (`quantityToInput`), never rounded, so re-saving doesn't change data.
 
+### 4.9 Taking the list out of the app
+
+The app is only reachable at home, so the list has to leave it before a trip to the store. Exports follow the same rules as print: only what's left to buy (`shoppingExportLines` in `packages/shared`).
+
+- **Reminders** (`POST /api/shopping/weeks/:weekStart/reminders`). The _server_ adds the items to Apple Reminders through `osascript`, and iCloud carries them to the iPhone. So the button works from any device on the Wi-Fi, but the items land in the Reminders account of the Mac running the app. It's offered only when the server runs on macOS (`/api/health` → `features.reminders`). `RemindersExporter` is injected through `AppDeps`, like `RecipeAi`.
+  - One Reminders list per week. The amount goes in the reminder's notes, so the title stays stable and exporting again can match by title: new items are added, changed amounts are updated, and nothing is duplicated, un-ticked, or deleted.
+  - One-way. Ticking something in Reminders doesn't mark it bought here.
+  - Item text is passed to the script as an argument, never spliced into it, so a recipe can't inject code.
+- **Copy** puts one item per line on the clipboard, for Notes or a message. Phones reach the app over plain HTTP, where browsers turn off `navigator.clipboard` and `navigator.share` (they need a **secure context**: HTTPS or localhost), so `lib/copy-text.ts` falls back to `execCommand('copy')`.
+
+Pasting copied text into Reminders was rejected as the main route: several people report it producing one reminder that holds the whole list.
+
 ---
 
 ## 5. Ingredient overlap
@@ -281,7 +293,7 @@ The feature is on only when `ANTHROPIC_API_KEY` is set (`/api/health` reports `f
 - **Planner** (home): one card per day (stacked on phones, columns on wide screens), prev/next week and `?week=` in the URL, add/edit/move/remove meals in a dialog, copy last week. Each meal links to its recipe already scaled to that meal's servings. Later: overlap suggestions panel (phase 4); drag and drop on desktop.
 - **Recipes**: search and filter by tag/ingredient; detail page with scaling by servings; edit form with an ingredient-line editor (type-ahead on the catalog, create an ingredient inline). Filters and the scaled serving count live in URL search params (`?q=&tag=`, `?servings=6`), so Back and shared links keep them.
 - **Ingredients**: catalog table; edit category, staple flag, and conversion data; shows the recipes that use each one.
-- **Shopping list**: same week navigation as the planner (`?week=`). Grouped by store section; tick when bought (bought items sink to the bottom of their section); "Have it" moves an item into a collapsed "Already have" section; each item expands to show which meals it's for. Extras are added with a store section and listed in it. Staples sit in a collapsed section. Print shows only what's left to buy.
+- **Shopping list**: same week navigation as the planner (`?week=`). Grouped by store section; tick when bought (bought items sink to the bottom of their section); "Have it" moves an item into a collapsed "Already have" section; each item expands to show which meals it's for. Extras are added with a store section and listed in it. Staples sit in a collapsed section. Print shows only what's left to buy, and so do **Reminders** and **Copy** (§4.9).
 - **Settings**: household size, week start.
 
 ---

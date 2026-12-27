@@ -20,6 +20,7 @@ import { recipeRoutes } from './routes/recipes.js';
 import { shoppingRoutes } from './routes/shopping.js';
 import type { PageFetcher } from './services/recipe-import/fetch-page.js';
 import type { RecipeAi } from './services/recipe-import/recipe-ai.js';
+import type { RemindersExporter } from './services/shopping/reminders.js';
 import { systemRoutes } from './routes/system.js';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -32,6 +33,8 @@ export interface AppDeps {
   fetchPage?: PageFetcher;
   /** Claude, for recipe import. Null or absent when no API key is configured. */
   recipeAi?: RecipeAi | null;
+  /** Apple Reminders on this computer. Null or absent when the server isn't a Mac. */
+  reminders?: RemindersExporter | null;
 }
 
 /**
