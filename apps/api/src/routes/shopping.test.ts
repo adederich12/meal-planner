@@ -140,48 +140,165 @@ describe('shopping routes', () => {
     expect((await del()).statusCode).toBe(404);
   });
 
-  describe('export to Reminders', () => {
+  describe('Apple Reminders', () => {
     const url = `/api/shopping/weeks/${WEEK}/reminders`;
+    const LIST = 'Shopping Nov 1 – Nov 7';
+    /** Stands in for the Reminders app: list name → title → ticked. */
+    let lists: Map<string, Map<string, boolean>>;
+    let calls: string[];
 
-    it('sends what is left to buy to the week’s list', async () => {
-      const calls: unknown[] = [];
+    const send = async (path = '') => {
+      const res = await app.inject({ method: 'POST', url: url + path, payload: {} });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json();
+    };
+    const extra = (text: string) => post(`/api/shopping/weeks/${WEEK}/extras`, { text });
+    const bought = async () =>
+      (await list()).extras
+        .filter((e) => e.bought)
+        .map((e) => e.text)
+        .sort();
+    const tick = (title: string, completed = true) => lists.get(LIST)!.set(title, completed);
+
+    /** The outer app has no Reminders, like a server that isn't a Mac. */
+    const useMac = async () => {
       await app.close();
       cleanup();
       const deps = createTestDeps();
       cleanup = deps.cleanup;
+      lists = new Map();
+      calls = [];
       app = await buildApp(testConfig, {
         ...deps,
-        reminders: async (listName, lines) => {
-          calls.push({ listName, lines });
-          return { added: lines.length, updated: 0 };
+        reminders: {
+          read: async (name) => {
+            calls.push('read');
+            return [...(lists.get(name) ?? [])].map(([title, completed]) => ({ title, completed }));
+          },
+          add: async (name, lines) => {
+            calls.push('add');
+            const rows = lists.get(name) ?? new Map<string, boolean>();
+            lists.set(name, rows);
+            const added = lines.filter((l) => !rows.has(l.title)).length;
+            const updated = lines.filter((l) => rows.get(l.title)).length;
+            for (const l of lines) rows.set(l.title, false);
+            return { added, updated };
+          },
         },
       });
+    };
+
+    it('sends what is left to buy to the week’s list', async () => {
+      await useMac();
       expect((await app.inject({ url: '/api/health' })).json().features.reminders).toBe(true);
 
       const empty = await app.inject({ method: 'POST', url, payload: {} });
       expect(empty.statusCode).toBe(400);
       expect(empty.json().error.code).toBe('NOTHING_TO_BUY');
 
-      await post(`/api/shopping/weeks/${WEEK}/extras`, { text: 'paper towels' });
-      const res = await app.inject({ method: 'POST', url, payload: {} });
-      expect(res.statusCode, res.body).toBe(200);
-      expect(res.json()).toEqual({ listName: 'Shopping Nov 1 – Nov 7', added: 1, updated: 0 });
-      expect(calls).toEqual([
-        { listName: 'Shopping Nov 1 – Nov 7', lines: [{ title: 'paper towels', note: null }] },
-      ]);
+      await extra('paper towels');
+      expect(await send()).toEqual({ listName: LIST, added: 1, updated: 0 });
+      expect([...lists.get(LIST)!.keys()]).toEqual(['paper towels']);
+    });
 
-      // What another website could send without a CORS preflight.
-      for (const headers of [{}, { 'content-type': 'text/plain' }]) {
-        const crossSite = await app.inject({ method: 'POST', url, headers, payload: '' });
-        expect(crossSite.statusCode).toBeGreaterThanOrEqual(400);
+    it('refuses what another website could send without a CORS preflight', async () => {
+      await useMac();
+      await extra('soap');
+      for (const path of ['', '/sync']) {
+        for (const headers of [{}, { 'content-type': 'text/plain' }]) {
+          const res = await app.inject({ method: 'POST', url: url + path, headers, payload: '' });
+          expect(res.statusCode).toBeGreaterThanOrEqual(400);
+        }
       }
-      expect(calls).toHaveLength(1);
+      expect(calls).toEqual([]);
+    });
+
+    it('brings ticks back, for ingredients and extras, and un-ticks too', async () => {
+      await useMac();
+      const lime = (await post('/api/ingredients', { name: 'lime', category: 'produce' })).id;
+      const recipe = await post('/api/recipes', {
+        name: 'Limeade',
+        servings: 2,
+        ingredients: [{ ingredientId: lime, quantity: 2, unit: 'each' }],
+      });
+      await post('/api/plan/entries', { date: WEEK, slot: 'dinner', recipeId: recipe.id });
+      await extra('Soap');
+      await extra('milk');
+      await send();
+
+      tick('lime');
+      tick('Soap');
+      expect(await send('/sync')).toEqual({ bought: 2, reopened: 0 });
+      expect(item(await list(), lime)!.mark).toBe('bought');
+      expect(await bought()).toEqual(['Soap']);
+      expect(await send('/sync')).toEqual({ bought: 0, reopened: 0 });
+
+      tick('lime', false);
+      expect(await send('/sync')).toEqual({ bought: 0, reopened: 1 });
+      expect(item(await list(), lime)!.mark).toBeNull();
+    });
+
+    it('keeps a correction made in the app, and export un-ticks the reminder', async () => {
+      await useMac();
+      const soap = await extra('soap');
+      await send();
+      tick('soap');
+      await send('/sync');
+
+      await app.inject({
+        method: 'PUT',
+        url: `/api/shopping/extras/${soap.id}`,
+        payload: { text: 'soap', bought: false },
+      });
+      await send('/sync');
+      expect(await bought()).toEqual([]);
+
+      expect(await send()).toEqual({ listName: LIST, added: 0, updated: 1 });
+      expect(lists.get(LIST)!.get('soap')).toBe(false);
+      await send('/sync');
+      expect(await bought()).toEqual([]);
+    });
+
+    it('picks up ticks before exporting, so nothing just bought is sent back', async () => {
+      await useMac();
+      await extra('soap');
+      await extra('milk');
+      await send();
+      tick('soap');
+      await extra('eggs');
+      expect(await send()).toEqual({ listName: LIST, added: 1, updated: 0 });
+      expect(lists.get(LIST)!.get('soap')).toBe(true);
+      expect(await bought()).toEqual(['soap']);
+    });
+
+    it('starts over if the Reminders list was deleted', async () => {
+      await useMac();
+      await extra('soap');
+      await extra('milk');
+      await send();
+      tick('soap');
+      await send('/sync');
+      lists.clear();
+      expect(await send('/sync')).toEqual({ bought: 0, reopened: 0 });
+      await send();
+      expect([...lists.get(LIST)!.keys()]).toEqual(['milk']);
+      await send('/sync');
+      expect(await bought()).toEqual(['soap']);
+    });
+
+    it('does not open Reminders for a week that was never exported', async () => {
+      await useMac();
+      await extra('soap');
+      expect(await send('/sync')).toEqual({ bought: 0, reopened: 0 });
+      expect(calls).toEqual([]);
     });
 
     it('is refused when the server is not a Mac', async () => {
-      const res = await app.inject({ method: 'POST', url, payload: {} });
-      expect(res.statusCode).toBe(400);
-      expect(res.json().error.code).toBe('REMINDERS_UNAVAILABLE');
+      for (const path of ['', '/sync']) {
+        const res = await app.inject({ method: 'POST', url: url + path, payload: {} });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error.code).toBe('REMINDERS_UNAVAILABLE');
+      }
     });
   });
 });

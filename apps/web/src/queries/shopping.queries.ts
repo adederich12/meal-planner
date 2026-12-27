@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   queryOptions,
   useMutation,
+  useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
@@ -87,7 +88,33 @@ export function useAddExtra(weekStart: string) {
   });
 }
 
-/** Changes nothing in the app, so there's no cache to refresh. */
+/** Picks up ticks from Reminders on the way, so the list can change too. */
 export function useExportToReminders(weekStart: string) {
-  return useMutation({ mutationFn: () => shoppingService.exportToReminders(weekStart) });
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => shoppingService.exportToReminders(weekStart),
+    onSettled: () => invalidateWeek(qc, weekStart),
+  });
+}
+
+/**
+ * Brings ticks made in Apple Reminders into the list: when the page opens, when
+ * it regains focus, and once a minute while it's showing. A query rather than a
+ * mutation because it's safe to repeat and useQuery already does that timing.
+ */
+export function useRemindersSync(weekStart: string, enabled: boolean) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: shoppingKeys.remindersSync(weekStart),
+    queryFn: async () => {
+      const result = await shoppingService.syncFromReminders(weekStart);
+      if (result.bought + result.reopened > 0) await invalidateWeek(qc, weekStart);
+      return result;
+    },
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    retry: false,
+  });
 }

@@ -31,4 +31,6 @@ export const planKeys = {
 export const shoppingKeys = {
   all: [...planKeys.all, 'shopping'] as const,
   week: (weekStart: string) => [...shoppingKeys.all, weekStart] as const,
+  /** Outside planKeys: refreshing the plan shouldn't also run a Reminders check. */
+  remindersSync: (weekStart: string) => ['reminders-sync', weekStart] as const,
 };

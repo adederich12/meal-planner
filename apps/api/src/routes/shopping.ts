@@ -4,6 +4,7 @@ import {
   ApiErrorSchema,
   CalendarDateSchema,
   RemindersExportResultSchema,
+  RemindersSyncResultSchema,
   ShoppingExtraInputSchema,
   ShoppingExtraSchema,
   ShoppingListSchema,
@@ -74,7 +75,7 @@ export function shoppingRoutes(deps: AppDeps): FastifyPluginAsyncZod {
           tags: ['shopping'],
           summary: 'Add what’s left to buy to Apple Reminders on the Mac running the app',
           description:
-            'Creates one Reminders list per week. Running it again adds new items and updates amounts; it never duplicates, un-ticks, or deletes.',
+            'Creates one Reminders list per week. Running it again adds new items and updates amounts; it never duplicates or deletes. Ticks made in Reminders are picked up first.',
           params: WeekParams,
           // Requiring a JSON body makes browsers preflight cross-site calls, which
           // fail, so another website can't trigger this (CSRF).
@@ -87,6 +88,26 @@ export function shoppingRoutes(deps: AppDeps): FastifyPluginAsyncZod {
         },
       },
       async (req) => shopping.exportToReminders(req.params.weekStart),
+    );
+
+    app.post(
+      '/shopping/weeks/:weekStart/reminders/sync',
+      {
+        schema: {
+          tags: ['shopping'],
+          summary: 'Mark items ticked in Apple Reminders as bought',
+          description:
+            'Applies only what changed in Reminders since the last check. Does nothing for a week that was never added to Reminders.',
+          params: WeekParams,
+          body: z.object({}), // As above: forces a preflight.
+          response: {
+            200: RemindersSyncResultSchema,
+            400: ApiErrorSchema,
+            502: ApiErrorSchema,
+          },
+        },
+      },
+      async (req) => shopping.syncFromReminders(req.params.weekStart),
     );
 
     app.put(

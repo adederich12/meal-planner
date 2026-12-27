@@ -4,11 +4,18 @@ import { z } from 'zod';
 import type { ShoppingExportLine } from '@meal-planner/shared';
 import { AppError } from '../../errors.js';
 
-/** Adds lines to the named Reminders list, creating it if needed (DESIGN §4.9). */
-export type RemindersExporter = (
-  listName: string,
-  lines: ShoppingExportLine[],
-) => Promise<{ added: number; updated: number }>;
+export interface ReminderState {
+  title: string;
+  completed: boolean;
+}
+
+/** Apple Reminders on the Mac running the app (DESIGN §4.9). Lists are found by name. */
+export interface RemindersClient {
+  /** Adds lines to the list, creating it if needed, and un-ticks any that were ticked. */
+  add(listName: string, lines: ShoppingExportLine[]): Promise<{ added: number; updated: number }>;
+  /** Everything in the list; empty if there's no such list. */
+  read(listName: string): Promise<ReminderState[]>;
+}
 
 /** Runs a JavaScript-for-Automation script and returns what it printed. */
 export type ScriptRunner = (script: string, arg: string) => Promise<string>;
@@ -16,7 +23,7 @@ export type ScriptRunner = (script: string, arg: string) => Promise<string>;
 /**
  * JavaScript for Automation, run by macOS rather than Node. Matches existing
  * reminders by title, ticked ones included, so exporting again never duplicates
- * an item or brings back one that's already been bought.
+ * an item. A ticked match is un-ticked: the caller only sends what's still needed.
  */
 export const ADD_REMINDERS_SCRIPT = `
 function run(argv) {
@@ -35,11 +42,14 @@ function run(argv) {
   for (const line of lines) {
     const i = indexByTitle.get(line.title.toLowerCase());
     if (i === undefined) toAdd.push(line);
-    else if (!done[i] && (notes[i] || '') !== (line.note || '')) {
+    else if (done[i] || (notes[i] || '') !== (line.note || '')) {
       toUpdate.push({ reminder: list.reminders.byId(list.reminders[i].id()), note: line.note });
     }
   }
-  for (const { reminder, note } of toUpdate) reminder.body = note || '';
+  for (const { reminder, note } of toUpdate) {
+    reminder.body = note || '';
+    reminder.completed = false;
+  }
   for (const { title, note } of toAdd) {
     list.reminders.push(app.Reminder(note ? { name: title, body: note } : { name: title }));
   }
@@ -47,7 +57,21 @@ function run(argv) {
 }
 `;
 
-const ResultSchema = z.object({ added: z.number().int(), updated: z.number().int() });
+/** Reads names and ticks only. */
+export const READ_REMINDERS_SCRIPT = `
+function run(argv) {
+  const { listName } = JSON.parse(argv[0]);
+  const app = Application('Reminders');
+  if (!app.lists.name().includes(listName)) return '[]';
+  const reminders = app.lists.byName(listName).reminders;
+  const names = reminders.name();
+  const done = reminders.completed();
+  return JSON.stringify(names.map((title, i) => ({ title, completed: done[i] })));
+}
+`;
+
+const StatesSchema = z.array(z.object({ title: z.string(), completed: z.boolean() }));
+const AddResultSchema = z.object({ added: z.number().int(), updated: z.number().int() });
 
 const execFileAsync = promisify(execFile);
 
@@ -62,11 +86,15 @@ const runOsascript: ScriptRunner = async (script, arg) => {
   return stdout;
 };
 
-export function createRemindersExporter(runScript: ScriptRunner = runOsascript): RemindersExporter {
-  return async (listName, lines) => {
+export function createRemindersClient(runScript: ScriptRunner = runOsascript): RemindersClient {
+  async function run<T extends z.ZodType>(
+    script: string,
+    arg: object,
+    schema: T,
+  ): Promise<z.infer<T>> {
     let output: string;
     try {
-      output = await runScript(ADD_REMINDERS_SCRIPT, JSON.stringify({ listName, lines }));
+      output = await runScript(script, JSON.stringify(arg));
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       // -1743 is macOS's errAEEventNotPermitted.
@@ -80,10 +108,15 @@ export function createRemindersExporter(runScript: ScriptRunner = runOsascript):
       throw new AppError(
         502,
         'REMINDERS_FAILED',
-        'Couldn’t add to Reminders. Check the Mac running the app for a permission prompt, then try again.',
+        'Couldn’t reach Reminders. Check the Mac running the app for a permission prompt, then try again.',
         reason,
       );
     }
-    return ResultSchema.parse(JSON.parse(output));
+    return schema.parse(JSON.parse(output));
+  }
+
+  return {
+    add: (listName, lines) => run(ADD_REMINDERS_SCRIPT, { listName, lines }, AddResultSchema),
+    read: (listName) => run(READ_REMINDERS_SCRIPT, { listName }, StatesSchema),
   };
 }

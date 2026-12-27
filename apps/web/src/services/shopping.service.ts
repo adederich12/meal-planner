@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   RemindersExportResultSchema,
+  RemindersSyncResultSchema,
   ShoppingExtraSchema,
   ShoppingListSchema,
   type ShoppingExtraInput,
@@ -23,6 +24,8 @@ export function createShoppingService(client: ApiClient = apiClient) {
       client.put(ShoppingExtraSchema, `/api/shopping/extras/${id}`, input),
     exportToReminders: (weekStart: string) =>
       client.post(RemindersExportResultSchema, `/api/shopping/weeks/${weekStart}/reminders`, {}),
+    syncFromReminders: (weekStart: string) =>
+      client.post(RemindersSyncResultSchema, `/api/shopping/weeks/${weekStart}/reminders/sync`, {}),
     removeExtra: (id: string) => client.del(z.undefined(), `/api/shopping/extras/${id}`),
   };
 }

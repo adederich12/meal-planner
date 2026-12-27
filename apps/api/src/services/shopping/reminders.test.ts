@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { ADD_REMINDERS_SCRIPT, createRemindersExporter } from './reminders.js';
+import { ADD_REMINDERS_SCRIPT, createRemindersClient } from './reminders.js';
 
 interface FakeReminder {
   name: string;
@@ -40,22 +40,22 @@ function fakeReminders() {
     List: (props: object) => props,
     Reminder: (props: object) => props,
   };
-  const exporter = createRemindersExporter(async (script, arg) =>
+  const client = createRemindersClient(async (script, arg) =>
     runInNewContext(`${script}; run([arg])`, { Application: () => app, arg }),
   );
-  return { store, exporter };
+  return { store, client };
 }
 
-describe('createRemindersExporter', () => {
+describe('createRemindersClient', () => {
   it('creates the list once, then only adds and updates what changed', async () => {
-    const { store, exporter } = fakeReminders();
+    const { store, client } = fakeReminders();
     const first = [
       { title: 'onion', note: '3' },
       { title: 'lime', note: '2' },
       { title: 'soap', note: null },
     ];
-    expect(await exporter('Week', first)).toEqual({ added: 3, updated: 0 });
-    expect(await exporter('Week', first)).toEqual({ added: 0, updated: 0 });
+    expect(await client.add('Week', first)).toEqual({ added: 3, updated: 0 });
+    expect(await client.add('Week', first)).toEqual({ added: 0, updated: 0 });
 
     store.get('Week')!.find((r) => r.name === 'lime')!.completed = true;
     const second = [
@@ -63,32 +63,47 @@ describe('createRemindersExporter', () => {
       { title: 'lime', note: '4' },
       { title: 'milk', note: null },
     ];
-    expect(await exporter('Week', second)).toEqual({ added: 1, updated: 1 });
+    expect(await client.add('Week', second)).toEqual({ added: 1, updated: 2 });
     expect(store.get('Week')).toEqual([
       { name: 'onion', body: '5', completed: false },
-      { name: 'lime', body: '2', completed: true }, // Already bought: left alone.
+      { name: 'lime', body: '4', completed: false }, // Sent again, so needed again.
       { name: 'soap', body: null, completed: false },
       { name: 'milk', body: null, completed: false },
     ]);
   });
 
+  it('reads names and ticks, and nothing from a list that does not exist', async () => {
+    const { store, client } = fakeReminders();
+    expect(await client.read('Week')).toEqual([]);
+    expect(store.size).toBe(0);
+    await client.add('Week', [
+      { title: 'onion', note: '3' },
+      { title: 'soap', note: null },
+    ]);
+    store.get('Week')![0]!.completed = true;
+    expect(await client.read('Week')).toEqual([
+      { title: 'onion', completed: true },
+      { title: 'soap', completed: false },
+    ]);
+  });
+
   it('passes item names as data, never as part of the script', async () => {
     const calls: [string, string][] = [];
-    const exporter = createRemindersExporter(async (script, arg) => {
+    const client = createRemindersClient(async (script, arg) => {
       calls.push([script, arg]);
       return '{"added":1,"updated":0}';
     });
     const title = `"); Application('Finder').quit(); ("`;
-    await exporter('Week', [{ title, note: null }]);
+    await client.add('Week', [{ title, note: null }]);
     expect(calls[0]![0]).toBe(ADD_REMINDERS_SCRIPT);
     expect(JSON.parse(calls[0]![1]).lines[0].title).toBe(title);
   });
 
   it('explains a denied permission', async () => {
-    const exporter = createRemindersExporter(async () => {
+    const client = createRemindersClient(async () => {
       throw new Error('Not authorized to send Apple events to Reminders. (-1743)');
     });
-    await expect(exporter('Week', [])).rejects.toMatchObject({
+    await expect(client.add('Week', [])).rejects.toMatchObject({
       statusCode: 502,
       code: 'REMINDERS_NOT_ALLOWED',
     });

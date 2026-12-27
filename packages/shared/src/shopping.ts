@@ -83,10 +83,18 @@ export type ShoppingList = z.infer<typeof ShoppingListSchema>;
 export const RemindersExportResultSchema = z.object({
   listName: z.string(),
   added: z.number().int().nonnegative(),
-  /** Already in the Reminders list, but the amount had changed. */
+  /** Already in the Reminders list, but the amount had changed or it needed un-ticking. */
   updated: z.number().int().nonnegative(),
 });
 export type RemindersExportResult = z.infer<typeof RemindersExportResultSchema>;
+
+/** What a check for ticks in Apple Reminders changed on the list (DESIGN §4.9). */
+export const RemindersSyncResultSchema = z.object({
+  bought: z.number().int().nonnegative(),
+  /** Un-ticked in Reminders since the last check, so back to being needed. */
+  reopened: z.number().int().nonnegative(),
+});
+export type RemindersSyncResult = z.infer<typeof RemindersSyncResultSchema>;
 
 export const ShoppingMarkInputSchema = z.object({ mark: ShoppingMarkSchema.nullable() });
 export type ShoppingMarkInput = z.infer<typeof ShoppingMarkInputSchema>;
