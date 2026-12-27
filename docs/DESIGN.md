@@ -222,9 +222,12 @@ A single-row `settings` table: `householdSize` (default servings), `weekStartsOn
 
 The app is only reachable at home, so the list has to leave it before a trip to the store. Exports follow the same rules as print: only what's left to buy (`shoppingExportLines` in `packages/shared`).
 
-- **Reminders** (`POST /api/shopping/weeks/:weekStart/reminders`). The _server_ adds the items to Apple Reminders through `osascript`, and iCloud carries them to the iPhone. So the button works from any device on the Wi-Fi, but the items land in the Reminders account of the Mac running the app. It's offered only when the server runs on macOS (`/api/health` → `features.reminders`). `RemindersExporter` is injected through `AppDeps`, like `RecipeAi`.
-  - One Reminders list per week. The amount goes in the reminder's notes, so the title stays stable and exporting again can match by title: new items are added, changed amounts are updated, and nothing is duplicated, un-ticked, or deleted.
-  - One-way. Ticking something in Reminders doesn't mark it bought here.
+- **Reminders** (`POST /api/shopping/weeks/:weekStart/reminders`). The _server_ adds the items to Apple Reminders through `osascript`, and iCloud carries them to the iPhone. So the button works from any device on the Wi-Fi, but the items land in the Reminders account of the Mac running the app. It's offered only when the server runs on macOS (`/api/health` → `features.reminders`). `RemindersClient` is injected through `AppDeps`, like `RecipeAi`.
+  - One Reminders list per week. The amount goes in the reminder's notes, so the title stays stable and exporting again can match by title: new items are added, changed amounts are updated, and nothing is duplicated or deleted.
+  - **Ticks come back** (`POST …/reminders/sync`): an item ticked in Reminders is marked bought here, and un-ticking it there clears that. Reminders has no way to call the app, so the shopping page **polls**: on open, on focus, and once a minute while visible. The other direction isn't built: ticking something here doesn't tick it in Reminders.
+  - A sync applies only what _changed_ in Reminders since the last look. `reminders_seen` (`weekStart`, `title`, `completed`) keeps that last look, the common ancestor of a **three-way merge**. Comparing the two current states instead would undo corrections: an item un-ticked here would be marked bought again a minute later.
+  - Export syncs first. After that, anything still to buy that's ticked in Reminders was un-ticked here on purpose, so export un-ticks it there too.
+  - A week with no `reminders_seen` rows was never exported, so sync skips it without opening Reminders.
   - Item text is passed to the script as an argument, never spliced into it, so a recipe can't inject code.
 - **Copy** puts one item per line on the clipboard, for Notes or a message. Phones reach the app over plain HTTP, where browsers turn off `navigator.clipboard` and `navigator.share` (they need a **secure context**: HTTPS or localhost), so `lib/copy-text.ts` falls back to `execCommand('copy')`.
 

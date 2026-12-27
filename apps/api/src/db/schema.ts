@@ -252,3 +252,21 @@ export const shoppingExtras = sqliteTable(
     check('shopping_extras_text_check', sql`length(trim(${t.text})) > 0`),
   ],
 );
+
+/**
+ * Whether each exported reminder was ticked when last checked (DESIGN §4.9), so
+ * a sync applies only what changed since then. No row counts as not ticked.
+ */
+export const remindersSeen = sqliteTable(
+  'reminders_seen',
+  {
+    weekStart: text('week_start').notNull(),
+    /** Lowercased, because reminders are matched to items by title. */
+    title: text('title').notNull(),
+    completed: integer('completed', { mode: 'boolean' }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weekStart, t.title] }),
+    check('reminders_seen_completed_check', sql`${t.completed} IN (0, 1)`),
+  ],
+);

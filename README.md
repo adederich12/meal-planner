@@ -42,6 +42,8 @@ The log prints the address to open on a phone (for example `http://192.168.1.10:
 
 When the app runs on a Mac, the shopping page has a **Reminders** button. It adds what's left to buy to a list for that week in the Mac's Reminders app, and iCloud syncs it to an iPhone signed in to the same Apple Account (turn on Reminders under iCloud settings on both). The first time, macOS asks whether to allow control of Reminders: choose **Allow**. If you missed it, turn it on in System Settings → Privacy & Security → Automation.
 
+Items ticked off in Reminders are marked bought here within about a minute while the shopping page is open, or as soon as you open it. Ticking something in the app doesn't tick it in Reminders.
+
 ## Scripts
 
 | Command                                   | What it does                                       |

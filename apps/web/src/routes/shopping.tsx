@@ -24,10 +24,12 @@ import { resolveWeek, todayLocal } from '@/lib/calendar';
 import { settingsQuery } from '@/queries/plan.queries';
 import {
   shoppingListQuery,
+  useRemindersSync,
   useRemoveExtra,
   useReplaceExtra,
   useSetMark,
 } from '@/queries/shopping.queries';
+import { healthQuery } from '@/queries/system.queries';
 
 const SearchSchema = z.object({
   /** Any date in the week to show. Absent = this week. */
@@ -56,6 +58,8 @@ function ShoppingPage() {
     shoppingListQuery(weekStart),
   );
   const list = isPlaceholderData ? undefined : data;
+  const { data: health } = useQuery(healthQuery());
+  const remindersSync = useRemindersSync(weekStart, health?.features.reminders ?? false);
 
   return (
     <>
@@ -73,6 +77,11 @@ function ShoppingPage() {
         }
       >
         <WeekNav dates={dates} weekStart={weekStart} thisWeek={thisWeek} onGo={goTo} />
+        {remindersSync.isError && (
+          <p className="text-destructive mt-1 max-w-prose print:hidden">
+            Couldn’t check for ticks: {remindersSync.error.message}
+          </p>
+        )}
       </PageHeader>
 
       {isError ? (
