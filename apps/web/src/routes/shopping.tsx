@@ -15,6 +15,7 @@ import {
 import { CATEGORY_LABELS } from '@/components/ingredients/format';
 import { PageHeader } from '@/components/PageHeader';
 import { AddExtraForm } from '@/components/shopping/AddExtraForm';
+import { ExportButtons } from '@/components/shopping/ExportButtons';
 import { ExtraRow, ItemRow } from '@/components/shopping/ShoppingRows';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -62,9 +63,12 @@ function ShoppingPage() {
         title={title ? `Shopping · ${title.toLowerCase()}` : 'Shopping list'}
         actions={
           list && list.items.length + list.extras.length > 0 ? (
-            <Button variant="outline" onClick={() => window.print()} className="print:hidden">
-              <Printer /> Print
-            </Button>
+            <>
+              <ExportButtons list={list} weekStart={weekStart} />
+              <Button variant="outline" onClick={() => window.print()} className="print:hidden">
+                <Printer /> Print
+              </Button>
+            </>
           ) : null
         }
       >

@@ -79,5 +79,14 @@ export const ShoppingListSchema = z.object({
 });
 export type ShoppingList = z.infer<typeof ShoppingListSchema>;
 
+/** What adding the list to Apple Reminders did (DESIGN §4.9). */
+export const RemindersExportResultSchema = z.object({
+  listName: z.string(),
+  added: z.number().int().nonnegative(),
+  /** Already in the Reminders list, but the amount had changed. */
+  updated: z.number().int().nonnegative(),
+});
+export type RemindersExportResult = z.infer<typeof RemindersExportResultSchema>;
+
 export const ShoppingMarkInputSchema = z.object({ mark: ShoppingMarkSchema.nullable() });
 export type ShoppingMarkInput = z.infer<typeof ShoppingMarkInputSchema>;

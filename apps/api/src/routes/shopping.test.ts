@@ -139,4 +139,49 @@ describe('shopping routes', () => {
     expect((await del()).statusCode).toBe(204);
     expect((await del()).statusCode).toBe(404);
   });
+
+  describe('export to Reminders', () => {
+    const url = `/api/shopping/weeks/${WEEK}/reminders`;
+
+    it('sends what is left to buy to the week’s list', async () => {
+      const calls: unknown[] = [];
+      await app.close();
+      cleanup();
+      const deps = createTestDeps();
+      cleanup = deps.cleanup;
+      app = await buildApp(testConfig, {
+        ...deps,
+        reminders: async (listName, lines) => {
+          calls.push({ listName, lines });
+          return { added: lines.length, updated: 0 };
+        },
+      });
+      expect((await app.inject({ url: '/api/health' })).json().features.reminders).toBe(true);
+
+      const empty = await app.inject({ method: 'POST', url, payload: {} });
+      expect(empty.statusCode).toBe(400);
+      expect(empty.json().error.code).toBe('NOTHING_TO_BUY');
+
+      await post(`/api/shopping/weeks/${WEEK}/extras`, { text: 'paper towels' });
+      const res = await app.inject({ method: 'POST', url, payload: {} });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ listName: 'Shopping Nov 1 – Nov 7', added: 1, updated: 0 });
+      expect(calls).toEqual([
+        { listName: 'Shopping Nov 1 – Nov 7', lines: [{ title: 'paper towels', note: null }] },
+      ]);
+
+      // What another website could send without a CORS preflight.
+      for (const headers of [{}, { 'content-type': 'text/plain' }]) {
+        const crossSite = await app.inject({ method: 'POST', url, headers, payload: '' });
+        expect(crossSite.statusCode).toBeGreaterThanOrEqual(400);
+      }
+      expect(calls).toHaveLength(1);
+    });
+
+    it('is refused when the server is not a Mac', async () => {
+      const res = await app.inject({ method: 'POST', url, payload: {} });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('REMINDERS_UNAVAILABLE');
+    });
+  });
 });

@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { dbFilePath, openDb, runMigrations } from './db/client.js';
 import { isPrivateAddress } from './lan-guard.js';
 import { createClaudeRecipeAi } from './services/recipe-import/recipe-ai.js';
+import { createRemindersExporter } from './services/shopping/reminders.js';
 
 const config = loadConfig();
 
@@ -18,7 +19,9 @@ const recipeAi = config.anthropicApiKey
     })
   : null;
 
-const app = await buildApp(config, { db, recipeAi });
+const reminders = process.platform === 'darwin' ? createRemindersExporter() : null;
+
+const app = await buildApp(config, { db, recipeAi, reminders });
 
 const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);

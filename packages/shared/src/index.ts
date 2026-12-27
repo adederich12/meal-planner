@@ -6,6 +6,7 @@ export * from './plan.js';
 export * from './recipe-import.js';
 export * from './recipes.js';
 export * from './settings.js';
+export * from './shopping-export.js';
 export * from './shopping.js';
 export * from './system.js';
 export * from './units.js';
